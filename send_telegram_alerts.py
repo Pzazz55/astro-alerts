@@ -1,4 +1,4 @@
-"""Send the next N days of Vedic alerts to Telegram and/or WhatsApp.
+"""Send the next N days of Vedic alerts to Telegram.
 
 This is the entrypoint used by GitHub Actions (see
 ``.github/workflows/daily-alerts.yml``). It is also handy locally::
@@ -8,9 +8,8 @@ This is the entrypoint used by GitHub Actions (see
     python send_telegram_alerts.py --check-workflow-cron
 
 All report settings live in ``config.json`` at the repository root. Only the
-bot token and chat id (and the WhatsApp credentials, when enabled) are secrets,
-read from environment variables (GitHub Actions secrets on CI, or your
-shell/.env locally).
+bot token and chat id are secrets, read from environment variables (GitHub
+Actions secrets on CI, or your shell/.env locally).
 """
 
 from __future__ import annotations
@@ -26,11 +25,6 @@ from zoneinfo import ZoneInfo
 
 from alerts import search_all_alerts
 from alerts.telegram import TelegramError, build_messages, send_messages
-from alerts.whatsapp import (
-    WhatsAppError,
-    build_messages as build_whatsapp_messages,
-    send_messages as send_whatsapp_messages,
-)
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_CONFIG = ROOT / "config.json"
@@ -86,20 +80,6 @@ def load_config(path: Path) -> dict:
             raise SystemExit(
                 f"Unknown alert_types: {unknown}. Valid: {list(VALID_ALERT_TYPES)}"
             )
-
-    whatsapp = config.get("whatsapp")
-    if whatsapp is not None:
-        if not isinstance(whatsapp, dict):
-            raise SystemExit("whatsapp must be an object.")
-        mode = str(whatsapp.get("mode") or "group").lower()
-        if mode not in {"group", "individual"}:
-            raise SystemExit("whatsapp.mode must be 'group' or 'individual'.")
-        for key in ("max_description_chars", "max_message_chars"):
-            if key in whatsapp:
-                try:
-                    int(whatsapp[key])
-                except (TypeError, ValueError) as exc:
-                    raise SystemExit(f"whatsapp.{key} must be a number.") from exc
 
     return config
 
@@ -226,40 +206,11 @@ def _credentials(config: dict) -> tuple[str, str]:
     return os.environ.get(token_env, "").strip(), os.environ.get(chat_env, "").strip()
 
 
-def _whatsapp_settings(config: dict) -> dict:
-    return config.get("whatsapp") or {}
-
-
-def _whatsapp_credentials(config: dict) -> tuple[str, str, str]:
-    """Return (token, phone_number_id, group_id_or_recipient)."""
-    whatsapp = _whatsapp_settings(config)
-    token_env = str(whatsapp.get("token_env") or "WHATSAPP_ACCESS_TOKEN")
-    phone_env = str(whatsapp.get("phone_number_id_env") or "WHATSAPP_PHONE_NUMBER_ID")
-    mode = str(whatsapp.get("mode") or "group").lower()
-
-    if mode == "group":
-        recipient_env = str(whatsapp.get("group_id_env") or "WHATSAPP_GROUP_ID")
-        recipient = os.environ.get(recipient_env, "").strip() or str(
-            whatsapp.get("group_id") or ""
-        ).strip()
-    else:
-        recipient_env = str(whatsapp.get("to_env") or "WHATSAPP_TO")
-        recipient = os.environ.get(recipient_env, "").strip() or str(
-            whatsapp.get("to") or ""
-        ).strip()
-
-    return (
-        os.environ.get(token_env, "").strip(),
-        os.environ.get(phone_env, "").strip(),
-        recipient,
-    )
-
-
-def _print_messages(messages: list[str], channel: str) -> None:
+def _print_messages(messages: list[str]) -> None:
     for index, message in enumerate(messages, start=1):
-        print(f"--- {channel} {index}/{len(messages)} ({len(message)} chars) ---")
+        print(f"--- message {index}/{len(messages)} ({len(message)} chars) ---")
         print(message)
-    print(f"--- end of {channel} preview ---")
+    print("--- end of preview ---")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -334,17 +285,12 @@ def main(argv: list[str] | None = None) -> int:
     message_cfg = config.get("message") or {}
     title = str(message_cfg.get("title") or "Nava Jyothisha — Vedic Alerts")
 
-    whatsapp_cfg = _whatsapp_settings(config)
-    whatsapp_enabled = bool(whatsapp_cfg.get("enabled", False))
-    whatsapp_mode = str(whatsapp_cfg.get("mode") or "group").lower()
-    whatsapp_api_version = str(whatsapp_cfg.get("api_version") or "v27.0")
-
     if rows:
         total = len(rows)
         counts = {t: sum(1 for r in rows if r.get("alert_type") == t) for t in VALID_ALERT_TYPES}
         print(f"Found {total} alert(s): " + ", ".join(f"{k}={v}" for k, v in counts.items()))
 
-        telegram_messages = build_messages(
+        messages = build_messages(
             rows,
             start,
             end,
@@ -353,122 +299,48 @@ def main(argv: list[str] | None = None) -> int:
             max_description_chars=int(message_cfg.get("max_description_chars", 240)),
             max_chars=int(message_cfg.get("max_message_chars", 3800)),
         )
-        whatsapp_messages = []
-        if whatsapp_enabled:
-            whatsapp_messages = build_whatsapp_messages(
-                rows,
-                start,
-                end,
-                location_name,
-                title=title,
-                max_description_chars=int(
-                    whatsapp_cfg.get(
-                        "max_description_chars",
-                        message_cfg.get("max_description_chars", 240),
-                    )
-                ),
-                max_chars=int(whatsapp_cfg.get("max_message_chars", 3500)),
-            )
     elif bool(message_cfg.get("send_when_empty", False)):
-        telegram_messages = [
+        messages = [
             f"<b>🔔 {title}</b>\n"
             f"<i>{start.strftime('%d %b %Y')} → {end.strftime('%d %b %Y')} · {location_name}</i>\n\n"
             "No alerts in this window."
         ]
-        whatsapp_messages = []
-        if whatsapp_enabled:
-            whatsapp_messages = [
-                f"🔔 *{title}*\n"
-                f"_{start.strftime('%d %b %Y')} → {end.strftime('%d %b %Y')} · {location_name}_\n\n"
-                "No alerts in this window."
-            ]
         print("No alerts found; sending the configured empty-state message.")
     else:
         print("No alerts found for this window; nothing to send.")
         return 0
 
     if args.dry_run:
-        print("=== Telegram preview ===")
-        _print_messages(telegram_messages, "Telegram")
-        if whatsapp_enabled:
-            print("=== WhatsApp preview ===")
-            _print_messages(whatsapp_messages, "WhatsApp")
+        _print_messages(messages)
         return 0
 
-    # Validate every enabled channel before sending anything.
-    telegram_token, telegram_chat = _credentials(config)
-    telegram_ready = bool(telegram_token and telegram_chat)
-
-    whatsapp_token = whatsapp_phone = whatsapp_to = ""
-    if whatsapp_enabled:
-        whatsapp_token, whatsapp_phone, whatsapp_to = _whatsapp_credentials(config)
-        if not (whatsapp_token and whatsapp_phone and whatsapp_to):
-            recipient_hint = (
-                f"{whatsapp_cfg.get('group_id_env', 'WHATSAPP_GROUP_ID')} (group id)"
-                if whatsapp_mode == "group"
-                else f"{whatsapp_cfg.get('to_env', 'WHATSAPP_TO')} (E.164 number)"
-            )
-            print(
-                "ERROR: WhatsApp is enabled in config.json, but its credentials "
-                "are missing.\n"
-                f"Set {whatsapp_cfg.get('token_env', 'WHATSAPP_ACCESS_TOKEN')}, "
-                f"{whatsapp_cfg.get('phone_number_id_env', 'WHATSAPP_PHONE_NUMBER_ID')}, "
-                f"and {recipient_hint}.",
-                file=sys.stderr,
-            )
-            return 2
-
-    if not telegram_ready and not whatsapp_enabled:
+    token, chat_id = _credentials(config)
+    if not token or not chat_id:
+        telegram = config.get("telegram") or {}
         print(
-            "ERROR: no delivery channel is configured.\n"
-            "Set Telegram credentials, or enable WhatsApp in config.json.",
+            "ERROR: Telegram credentials are missing.\n"
+            f"Set the {telegram.get('bot_token_env', 'TELEGRAM_BOT_TOKEN')} and "
+            f"{telegram.get('chat_id_env', 'TELEGRAM_CHAT_ID')} environment variables "
+            "(GitHub Actions secrets when running in CI).",
             file=sys.stderr,
         )
         return 2
 
-    failures: list[str] = []
-
-    if telegram_ready:
-        telegram_cfg = config.get("telegram") or {}
-        try:
-            send_messages(
-                telegram_token,
-                telegram_chat,
-                telegram_messages,
-                parse_mode=str(telegram_cfg.get("parse_mode") or "HTML"),
-                disable_notification=bool(telegram_cfg.get("disable_notification", False)),
-                disable_web_page_preview=bool(telegram_cfg.get("disable_web_page_preview", True)),
-            )
-        except TelegramError as exc:
-            failures.append(f"Telegram: {exc}")
-        else:
-            print(f"Sent {len(telegram_messages)} Telegram message(s).")
-    elif whatsapp_enabled:
-        print("Telegram credentials not set; skipping Telegram.")
-
-    if whatsapp_enabled:
-        try:
-            send_whatsapp_messages(
-                whatsapp_token,
-                whatsapp_phone,
-                whatsapp_to,
-                whatsapp_messages,
-                api_version=whatsapp_api_version,
-                mode=whatsapp_mode,
-            )
-        except WhatsAppError as exc:
-            failures.append(f"WhatsApp: {exc}")
-        else:
-            print(
-                f"Sent {len(whatsapp_messages)} WhatsApp message(s) "
-                f"via {whatsapp_mode} mode."
-            )
-
-    if failures:
-        for failure in failures:
-            print(f"ERROR: {failure}", file=sys.stderr)
+    telegram = config.get("telegram") or {}
+    try:
+        send_messages(
+            token,
+            chat_id,
+            messages,
+            parse_mode=str(telegram.get("parse_mode") or "HTML"),
+            disable_notification=bool(telegram.get("disable_notification", False)),
+            disable_web_page_preview=bool(telegram.get("disable_web_page_preview", True)),
+        )
+    except TelegramError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
+    print(f"Sent {len(messages)} Telegram message(s).")
     return 0
 
 

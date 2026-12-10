@@ -1,4 +1,4 @@
-"""Shared helpers for building alert messages (Telegram and WhatsApp)."""
+"""Shared helpers for building alert messages."""
 
 from __future__ import annotations
 

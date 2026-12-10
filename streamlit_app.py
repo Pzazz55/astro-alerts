@@ -24,11 +24,6 @@ from alerts.telegram import (
     build_messages as build_telegram_messages,
     send_messages as send_telegram_messages,
 )
-from alerts.whatsapp import (
-    WhatsAppError,
-    build_messages as build_whatsapp_messages,
-    send_messages as send_whatsapp_messages,
-)
 
 # --------------------------------------------------------------------------- #
 # Configuration
@@ -152,24 +147,6 @@ def _telegram_credentials() -> tuple[str, str]:
     except Exception:  # no secrets file / not configured
         pass
     return token, chat_id
-
-
-def _whatsapp_credentials() -> tuple[str, str, str, str]:
-    """Read WhatsApp Cloud API credentials and return (token, phone_id, to, mode)."""
-    token = os.environ.get("WHATSAPP_ACCESS_TOKEN", "").strip()
-    phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
-    group_id = os.environ.get("WHATSAPP_GROUP_ID", "").strip()
-    to_number = os.environ.get("WHATSAPP_TO", "").strip()
-    try:
-        token = token or str(st.secrets.get("WHATSAPP_ACCESS_TOKEN", "")).strip()
-        phone_id = phone_id or str(st.secrets.get("WHATSAPP_PHONE_NUMBER_ID", "")).strip()
-        group_id = group_id or str(st.secrets.get("WHATSAPP_GROUP_ID", "")).strip()
-        to_number = to_number or str(st.secrets.get("WHATSAPP_TO", "")).strip()
-    except Exception:  # no secrets file / not configured
-        pass
-    if group_id:
-        return token, phone_id, group_id, "group"
-    return token, phone_id, to_number, "individual"
 
 
 def _apply_location(location: dict) -> None:
@@ -468,85 +445,34 @@ else:
         )
 
         telegram_token, telegram_chat_id = _telegram_credentials()
-        whatsapp_token, whatsapp_phone_id, whatsapp_to, whatsapp_mode = (
-            _whatsapp_credentials()
-        )
-        telegram_ready = bool(telegram_token and telegram_chat_id)
-        whatsapp_ready = bool(whatsapp_token and whatsapp_phone_id and whatsapp_to)
-
-        if meta and (telegram_ready or whatsapp_ready):
-            report_location = (
-                f"{meta['latitude']:.4f}, {meta['longitude']:.4f}"
-                f" · {meta['timezone']}"
-            )
-            send_cols = (
-                st.columns(2) if (telegram_ready and whatsapp_ready) else st.columns(1)
-            )
-
-            if telegram_ready:
-                with send_cols[0]:
-                    if st.button(
-                        "📨 Send these alerts to Telegram",
-                        width="stretch",
-                        key="send_telegram",
-                    ):
-                        try:
-                            with st.spinner("Sending to Telegram…"):
-                                telegram_messages = build_telegram_messages(
-                                    filtered,
-                                    meta["start"],
-                                    meta["end"],
-                                    report_location,
-                                )
-                                send_telegram_messages(
-                                    telegram_token, telegram_chat_id, telegram_messages
-                                )
-                        except TelegramError as exc:
-                            st.error(f"Could not send to Telegram: {exc}")
-                        else:
-                            st.success(
-                                f"Sent {len(telegram_messages)} Telegram message(s)."
-                            )
-
-            if whatsapp_ready:
-                with send_cols[1 if len(send_cols) > 1 else 0]:
-                    whatsapp_label = (
-                        "💬 Send these alerts to WhatsApp (group)"
-                        if whatsapp_mode == "group"
-                        else "💬 Send these alerts to WhatsApp"
-                    )
-                    if st.button(
-                        whatsapp_label,
-                        width="stretch",
-                        key="send_whatsapp",
-                    ):
-                        try:
-                            with st.spinner("Sending to WhatsApp…"):
-                                whatsapp_messages = build_whatsapp_messages(
-                                    filtered,
-                                    meta["start"],
-                                    meta["end"],
-                                    report_location,
-                                )
-                                send_whatsapp_messages(
-                                    whatsapp_token,
-                                    whatsapp_phone_id,
-                                    whatsapp_to,
-                                    whatsapp_messages,
-                                    mode=whatsapp_mode,
-                                )
-                        except WhatsAppError as exc:
-                            st.error(f"Could not send to WhatsApp: {exc}")
-                        else:
-                            st.success(
-                                f"Sent {len(whatsapp_messages)} WhatsApp message(s)."
-                            )
+        if meta and telegram_token and telegram_chat_id:
+            if st.button(
+                "📨 Send these alerts to Telegram",
+                width="stretch",
+                key="send_telegram",
+            ):
+                try:
+                    with st.spinner("Sending to Telegram…"):
+                        telegram_messages = build_telegram_messages(
+                            filtered,
+                            meta["start"],
+                            meta["end"],
+                            (
+                                f"{meta['latitude']:.4f}, {meta['longitude']:.4f}"
+                                f" · {meta['timezone']}"
+                            ),
+                        )
+                        send_telegram_messages(telegram_token, telegram_chat_id, telegram_messages)
+                except TelegramError as exc:
+                    st.error(f"Could not send to Telegram: {exc}")
+                else:
+                    st.success(f"Sent {len(telegram_messages)} Telegram message(s).")
         elif meta:
             st.caption(
-                "Tip: add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (or the "
-                "`WHATSAPP_*` variables) to your environment or "
-                "`.streamlit/secrets.toml` to enable the send buttons here. "
-                "The same secrets power the daily GitHub Actions alert."
+                "Tip: add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to your "
+                "environment or `.streamlit/secrets.toml` to enable "
+                "**Send to Telegram** here. The same secrets power the daily "
+                "GitHub Actions alert."
             )
 
         with st.expander("View detailed panchangam"):

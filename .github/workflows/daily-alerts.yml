@@ -1,4 +1,4 @@
-name: Daily Vedic alerts
+name: Daily Telegram alerts
 
 # Runs every day at 06:00 Asia/Kolkata (UTC+05:30) = 00:30 UTC.
 # Keep this cron in sync with config.json. After editing config.json run:
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vedic-daily-alerts
+  group: telegram-daily-alerts
   cancel-in-progress: false
 
 jobs:
@@ -53,8 +53,4 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          WHATSAPP_ACCESS_TOKEN: ${{ secrets.WHATSAPP_ACCESS_TOKEN }}
-          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
-          WHATSAPP_GROUP_ID: ${{ secrets.WHATSAPP_GROUP_ID }}
-          WHATSAPP_TO: ${{ secrets.WHATSAPP_TO }}
         run: python send_telegram_alerts.py
