@@ -31,7 +31,7 @@
   "whatsapp": {
     "enabled": false,
     "mode": "group",
-    "api_version": "v23.0",
+    "api_version": "v27.0",
     "token_env": "WHATSAPP_ACCESS_TOKEN",
     "phone_number_id_env": "WHATSAPP_PHONE_NUMBER_ID",
     "group_id_env": "WHATSAPP_GROUP_ID",

@@ -41,7 +41,7 @@ from .messaging import (
 )
 
 GRAPH_API = "https://graph.facebook.com"
-DEFAULT_API_VERSION = "v23.0"
+DEFAULT_API_VERSION = "v27.0"
 DEFAULT_MAX_CHARS = 3500  # WhatsApp text bodies are limited to 4096 characters.
 
 

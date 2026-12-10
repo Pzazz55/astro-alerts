@@ -125,20 +125,74 @@ Two delivery modes are supported:
   only allowed inside the 24-hour customer-service window; business-initiated
   messages outside it need an approved template.
 
-### 1. Create the Cloud API credentials
+### 1. Create the Meta app and WhatsApp number
 
-1. Create a Meta app at <https://developers.facebook.com/apps> and add the
-   **WhatsApp** product.
-2. From **WhatsApp → API Setup**, note the **Phone number ID**.
-3. Create a **permanent access token** (System User token with
-   `whatsapp_business_messaging`) and note it. The temporary 24-hour token from
-   the setup page is fine for a first test but not for the daily job.
-4. For group mode, create the group with the Groups API (or through your BSP)
-   and note its group id. The group id is an API identifier, **not** the
-   `chat.whatsapp.com/...` invite link. For individual mode, note the recipient
-   number in E.164 form, e.g. `+15551234567`.
+1. Create a **Meta Business portfolio** at
+   <https://business.facebook.com> if you do not already have one.
+2. Go to <https://developers.facebook.com/apps>, click **Create app**, choose
+   **Other → Business**, and add the **WhatsApp** product.
+3. Meta gives you a **test number** and a temporary 24-hour token. The test
+   number can only message recipient numbers you add under
+   **WhatsApp → API Setup**, and it cannot be used for Groups API delivery. Use
+   it only for a first individual-mode test.
+4. For production, open **WhatsApp Manager → Phone numbers → Add phone number**
+   and enter the display name, time zone, category, and the business phone
+   number.
+5. Verify the number by SMS or voice call, then register it for Cloud API with a
+   **6-digit PIN** (this also becomes its two-step-verification PIN). Keep the
+   PIN safe.
+6. Wait for the display name review (usually 24–48 hours). A number already
+   active in the WhatsApp consumer or Business app must be deleted/migrated
+   first; Meta may impose a cooling-off period.
+7. Add a **payment method** in WhatsApp Manager — Cloud API conversations and
+   group messages are billed.
+8. Note the **Phone number ID** from **WhatsApp → API Setup**. Then create a
+   **permanent System User token** in **Business Settings → Users → System
+   users** with the `whatsapp_business_messaging` permission (and
+   `whatsapp_business_management` if you will create groups). The temporary
+   token is not suitable for the daily job.
+9. For group mode you must also become an **Official Business Account (OBA)** —
+   complete **Business Settings → Security Center → Business verification** and
+   get the verified badge.
+10. For individual mode, note the recipient number in E.164 form, e.g.
+    `+15551234567`.
 
-### 2. Add the secrets
+### 2. Create the group (group mode only)
+
+Groups are created through the API and joined by invite link. The group id is
+an API identifier — **not** the `chat.whatsapp.com/...` invite link.
+
+```bash
+curl -X POST "https://graph.facebook.com/v27.0/<PHONE_NUMBER_ID>/groups" \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messaging_product": "whatsapp",
+    "subject": "Vedic Alerts",
+    "description": "Daily Gochara, Vrata and Festival alerts",
+    "join_approval_mode": "auto_approve"
+  }'
+```
+
+The create response / `group_lifecycle_update` webhook contains the group id,
+and the invite link is delivered by webhook or can be fetched with:
+
+```bash
+# List active groups (find the group id)
+curl "https://graph.facebook.com/v27.0/<PHONE_NUMBER_ID>/groups" \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
+
+# Get the invite link for a group
+curl "https://graph.facebook.com/v27.0/<GROUP_ID>/invite_link" \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
+```
+
+Share the invite link with the people who should join. There is no API to add
+participants directly, and a group is limited to 8 participants. Subscribe the
+app to `group_lifecycle_update` and `group_participants_update` if you want
+webhook notifications about joins and group changes.
+
+### 3. Add the secrets
 
 Add these as **GitHub Actions secrets** (and Streamlit secrets, for the in-app
 button):
@@ -225,7 +279,7 @@ Edit `config.json` in the repository root:
   "whatsapp": {
     "enabled": false,
     "mode": "group",
-    "api_version": "v23.0",
+    "api_version": "v27.0",
     "token_env": "WHATSAPP_ACCESS_TOKEN",
     "phone_number_id_env": "WHATSAPP_PHONE_NUMBER_ID",
     "group_id_env": "WHATSAPP_GROUP_ID",
@@ -249,6 +303,32 @@ Edit `config.json` in the repository root:
   `config.json` instead of environment variables, but secrets are recommended.
 - `whatsapp.max_message_chars` — WhatsApp's text limit is 4096; the default
   3500 leaves headroom for formatting and chunking.
+
+### First-time GitHub Actions checklist
+
+1. Open **Settings → Actions → General** and choose **Allow all actions and
+   reusable workflows**.
+2. Open **Settings → Secrets and variables → Actions → New repository secret**
+   and add the required secrets:
+   - Telegram: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+   - WhatsApp group: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`,
+     `WHATSAPP_GROUP_ID`
+   - WhatsApp individual: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`,
+     `WHATSAPP_TO`
+3. Confirm `.github/workflows/daily-alerts.yml` is on the **default branch**
+   (`main`). GitHub only schedules workflows from the default branch.
+4. Open **Actions → Daily Vedic alerts → Run workflow**, set **dry_run** to
+   `true`, and run it. Check that the preview contains the expected alerts.
+5. Run it again with **dry_run** unchecked to send a real message.
+6. Check the cron whenever you change `config.json`:
+
+   ```bash
+   python send_telegram_alerts.py --check-workflow-cron
+   ```
+
+Scheduled GitHub Actions are not instant: a 06:00 run often starts a few
+minutes late during busy periods. Also keep the repository active — GitHub may
+disable scheduled workflows after 60 days without repository activity.
 
 ### Changing the run time
 

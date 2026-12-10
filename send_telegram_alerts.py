@@ -337,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     whatsapp_cfg = _whatsapp_settings(config)
     whatsapp_enabled = bool(whatsapp_cfg.get("enabled", False))
     whatsapp_mode = str(whatsapp_cfg.get("mode") or "group").lower()
-    whatsapp_api_version = str(whatsapp_cfg.get("api_version") or "v23.0")
+    whatsapp_api_version = str(whatsapp_cfg.get("api_version") or "v27.0")
 
     if rows:
         total = len(rows)
