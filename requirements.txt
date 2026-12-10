@@ -1,0 +1,7 @@
+streamlit>=1.40,<2
+pandas>=2.0,<3
+# pysweph is a drop-in build of pyswisseph that ships prebuilt wheels
+# (Windows/Linux/macOS) and provides the `swisseph` module.
+pysweph>=2.10.3.6,<2.11
+tzdata>=2024.2
+requests>=2.31

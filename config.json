@@ -1,0 +1,44 @@
+{
+  "schedule": {
+    "time": "06:00",
+    "timezone": "Asia/Kolkata",
+    "lookahead_days": 7,
+    "include_today": true
+  },
+  "location": {
+    "name": "Bengaluru, India",
+    "latitude": 12.9716,
+    "longitude": 77.5946
+  },
+  "alert_types": [
+    "Gochara",
+    "Vrata",
+    "Festival"
+  ],
+  "message": {
+    "title": "Nava Jyothisha — Vedic Alerts",
+    "max_description_chars": 240,
+    "max_message_chars": 3800,
+    "send_when_empty": false
+  },
+  "telegram": {
+    "bot_token_env": "TELEGRAM_BOT_TOKEN",
+    "chat_id_env": "TELEGRAM_CHAT_ID",
+    "parse_mode": "HTML",
+    "disable_notification": false,
+    "disable_web_page_preview": true
+  },
+  "whatsapp": {
+    "enabled": false,
+    "mode": "group",
+    "api_version": "v23.0",
+    "token_env": "WHATSAPP_ACCESS_TOKEN",
+    "phone_number_id_env": "WHATSAPP_PHONE_NUMBER_ID",
+    "group_id_env": "WHATSAPP_GROUP_ID",
+    "to_env": "WHATSAPP_TO",
+    "group_id": "",
+    "to": "",
+    "max_description_chars": 240,
+    "max_message_chars": 3500
+  }
+}
