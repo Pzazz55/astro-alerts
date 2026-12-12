@@ -38,8 +38,14 @@ st.set_page_config(
 
 ALERT_TYPES = ("Gochara", "Vrata", "Festival")
 
-# Timezone shown before the user has chosen a location.
-DEFAULT_TIMEZONE = "UTC"
+# Default location shown on first load.
+DEFAULT_LOCATION = {
+    "label": "Visakhapatnam, Andhra Pradesh, India",
+    "latitude": 17.6801,
+    "longitude": 83.2016,
+    "timezone": "Asia/Kolkata",
+}
+DEFAULT_TIMEZONE = DEFAULT_LOCATION["timezone"]
 
 TYPE_STYLE = {
     "Gochara": "background-color: #e0f2fe; color: #075985; font-weight: 600;",
@@ -108,10 +114,9 @@ st.markdown(
 def _default_filters() -> dict:
     """Initial state for every filter and result."""
     return {
-        # Coordinates start empty so a location must be deliberately chosen.
-        "latitude": None,
-        "longitude": None,
-        "timezone": DEFAULT_TIMEZONE,
+        "latitude": DEFAULT_LOCATION["latitude"],
+        "longitude": DEFAULT_LOCATION["longitude"],
+        "timezone": DEFAULT_LOCATION["timezone"],
         "alert_types": list(ALERT_TYPES),
         "start_date": date.today(),
         "end_date": date.today() + timedelta(days=30),
@@ -124,6 +129,7 @@ def _default_filters() -> dict:
         "location_choice": None,
         "location_error": "",
         "location_searched": False,
+        "location_label": DEFAULT_LOCATION["label"],
     }
 
 
@@ -154,6 +160,7 @@ def _apply_location(location: dict) -> None:
     st.session_state["latitude"] = float(location["latitude"])
     st.session_state["longitude"] = float(location["longitude"])
     st.session_state["timezone"] = location["timezone"]
+    st.session_state["location_label"] = location.get("label", "")
 
 
 def _on_location_change() -> None:
@@ -231,27 +238,16 @@ if location_options:
     if st.session_state["location_choice"] not in location_options:
         st.session_state["location_choice"] = location_options[0]
     st.selectbox(
-        f"Matching locations ({len(location_options)})",
+        "Select location",
         options=location_options,
         key="location_choice",
         on_change=_on_location_change,
-        help="Choose the exact place. Coordinates and timezone update automatically.",
+        help="Choose the place. Coordinates and timezone update automatically.",
     )
-    st.caption(
-        "Location search by [Open-Meteo](https://open-meteo.com/en/docs/geocoding-api) "
-        "(GeoNames data)."
-    )
-    with st.expander(f"Show all {len(location_options)} matching locations"):
-        lookup_rows = [
-            {
-                "Location": loc["label"],
-                "Latitude": round(loc["latitude"], 4),
-                "Longitude": round(loc["longitude"], 4),
-                "Timezone": loc["timezone"],
-            }
-            for loc in st.session_state["location_results"]
-        ]
-        st.dataframe(pd.DataFrame(lookup_rows), hide_index=True, width="stretch")
+
+location_label = st.session_state.get("location_label")
+if location_label and st.session_state.get("latitude") is not None and st.session_state.get("longitude") is not None:
+    st.caption(f"📍 {location_label}")
 
 alert_types = st.multiselect(
     "Alert types",
@@ -283,14 +279,11 @@ with coord_col_3:
     timezone = st.selectbox("Timezone", options=_tz_options, key="timezone")
 
 if latitude is None or longitude is None:
-    st.caption(
-        "📍 No location selected yet — search for a place above, pick a match, "
-        "or enter latitude and longitude manually."
-    )
+    st.caption("📍 Enter latitude and longitude, or search for a place above.")
 
 search_col, clear_col = st.columns([3, 1])
 with search_col:
-    search_clicked = st.button("🔎 Search alerts", type="primary", width="stretch")
+    search_clicked = st.button("🔎 Search", type="primary", width="stretch")
 with clear_col:
     st.button("🧹 Clear", width="stretch", on_click=_clear_filters)
 
@@ -364,7 +357,7 @@ if st.session_state["search_error"]:
 
 results = st.session_state["results"]
 if results is None:
-    st.info("Set your filters and select **Search alerts** to see results.")
+    st.info("Set your filters and select **Search** to see results.")
 else:
     meta = st.session_state["search_meta"]
     selected = set(st.session_state["alert_types"])
