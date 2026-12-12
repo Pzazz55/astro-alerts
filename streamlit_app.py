@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo, available_timezones
 
 import pandas as pd
 import streamlit as st
+from streamlit import column_config as colcfg
 
 from alerts import search_all_alerts
 from alerts.locations import search_locations
@@ -368,11 +369,21 @@ else:
 
     if meta:
         tz_label = meta["timezone"]
-        st.caption(
-            f"{meta['start']:%d %b %Y} → {meta['end']:%d %b %Y}  ·  "
-            f"{meta['latitude']:.4f}, {meta['longitude']:.4f}  ·  {tz_label}  ·  "
-            f"calculated in {meta['elapsed']:.1f}s"
-        )
+        from alerts.festival_alerts import _daily_panchang
+
+        def _panchang_label(d: date, lat: float, lon: float, tz: str) -> str:
+            p = _daily_panchang(datetime.combine(d, datetime.min.time()), lat, lon, tz)
+            return f"{d:%d %b %Y} - {p['maasa']} Maasa . {p['paksha']} Paksha . {p['tithi']}"
+
+        start_label = _panchang_label(meta["start"], meta["latitude"], meta["longitude"], tz_label)
+        end_label = _panchang_label(meta["end"], meta["latitude"], meta["longitude"], tz_label)
+        if meta["start"] == meta["end"]:
+            range_label = start_label
+        else:
+            range_label = f"{start_label}  >>  {end_label}"
+        location_name = st.session_state.get("location_label") or f"{meta['latitude']:.4f}, {meta['longitude']:.4f}"
+        st.caption(range_label)
+        st.caption(f"{location_name} [{meta['latitude']:.4f} - {meta['longitude']:.4f}] {tz_label}")
 
     counts = {t: sum(1 for row in filtered if row.get("alert_type") == t) for t in ALERT_TYPES}
     metric_cols = st.columns(4)
@@ -409,7 +420,10 @@ else:
         def _style_type(value: str) -> str:
             return TYPE_STYLE.get(value, "")
 
-        styler = df.style
+        styler = df.style.set_properties(
+            subset=["Event Name", "Description", "Panchangam"],
+            **{"white-space": "pre-wrap", "overflow-wrap": "anywhere"},
+        )
         try:
             styler = styler.map(_style_type, subset=["Alert Type"])
         except AttributeError:  # pandas < 2.1
@@ -419,12 +433,13 @@ else:
             styler,
             hide_index=True,
             width="stretch",
+            row_height=150,
             column_config={
-                "Date": st.column_config.TextColumn("Date", width="small"),
-                "Alert Type": st.column_config.TextColumn("Alert Type", width="small"),
-                "Event Name": st.column_config.TextColumn("Event Name", width="medium"),
-                "Description": st.column_config.TextColumn("Event Description", width="large"),
-                "Panchangam": st.column_config.TextColumn("Panchangam", width="large"),
+                "Date": colcfg.TextColumn("Date", width=100),
+                "Alert Type": colcfg.TextColumn("Alert Type", width=80),
+                "Event Name": colcfg.TextColumn("Event Name", width=200),
+                "Description": colcfg.TextColumn("Event Description", width=240),
+                "Panchangam": colcfg.TextColumn("Panchangam", width=240),
             },
         )
 
