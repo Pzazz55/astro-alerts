@@ -274,6 +274,14 @@ MAASA_ALIASES = {
     "margashirsha": "Margashirsha",
     "margasira": "Margashirsha",
     "margashira": "Margashirsha",
+    "margasirsha": "Margashirsha",
+    "shravana": "Shravana",
+    "sravana": "Shravana",
+    "vaishakha": "Vaishakha",
+    "vaisakha": "Vaishakha",
+    "visakha": "Vaishakha",
+    "bhadrapada": "Bhadrapada",
+    "badhrapada": "Bhadrapada",
 }
 
 
