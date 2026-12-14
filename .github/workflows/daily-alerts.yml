@@ -1,10 +1,11 @@
 name: Daily Telegram alerts
 
 # Runs every day at 06:00 Asia/Kolkata (UTC+05:30) = 00:30 UTC.
+# Sends one daily message per location in config.json (e.g. Visakhapatnam and Charlotte).
 # Keep this cron in sync with config.json. After editing config.json run:
-#   python send_telegram_alerts.py --sync-workflow
+#   python send_telegram_alerts.py --mode daily --sync-workflow
 # Or regenerate the UTC cron manually with:
-#   python send_telegram_alerts.py --print-cron
+#   python send_telegram_alerts.py --mode daily --print-cron
 on:
   schedule:
     - cron: "30 0 * * *"
@@ -42,15 +43,15 @@ jobs:
 
       - name: Verify schedule matches workflow
         if: github.event_name == 'schedule'
-        run: python send_telegram_alerts.py --check-workflow-cron
+        run: python send_telegram_alerts.py --mode daily --check-workflow-cron
 
       - name: Preview alerts
         if: github.event_name == 'workflow_dispatch' && inputs.dry_run
-        run: python send_telegram_alerts.py --dry-run
+        run: python send_telegram_alerts.py --mode daily --dry-run
 
       - name: Send alerts
         if: github.event_name == 'schedule' || !inputs.dry_run
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python send_telegram_alerts.py
+        run: python send_telegram_alerts.py --mode daily

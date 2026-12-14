@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from math import floor
 from pathlib import Path
@@ -26,13 +26,13 @@ RASI_NAMES = (
     "Meena",
 )
 WEEKDAYS = (
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
+    "Soma",
+    "Mangala",
+    "Budha",
+    "Guru",
+    "Shukra",
+    "Shani",
+    "Bhanu",
 )
 NAKSHATRAS = (
     "Ashwini",
@@ -202,9 +202,14 @@ TITHI_ALIASES = {
     "thrayodashi": "Trayodashi",
     "trayodashi": "Trayodashi",
     "triayodashi": "Trayodashi",
+    "triyodashi": "Trayodashi",
+    "tryodashi": "Trayodashi",
     "chaturdashi": "Chaturdashi",
     "poornima": "Purnima",
     "purnima": "Purnima",
+    "pournami": "Purnima",
+    "poorinma": "Purnima",
+    "poorinima": "Purnima",
     "amavasya": "Amavasya",
 }
 
@@ -220,13 +225,22 @@ NAKSHATRA_ALIASES = {
 }
 
 VARA_ALIASES = {
-    "sunday": "Sunday",
-    "monday": "Monday",
-    "tuesday": "Tuesday",
-    "wednesday": "Wednesday",
-    "thursday": "Thursday",
-    "friday": "Friday",
-    "saturday": "Saturday",
+    "sunday": "Bhanu",
+    "monday": "Soma",
+    "tuesday": "Mangala",
+    "wednesday": "Budha",
+    "thursday": "Guru",
+    "friday": "Shukra",
+    "saturday": "Shani",
+    "bhanu": "Bhanu",
+    "ravi": "Bhanu",
+    "soma": "Soma",
+    "mangala": "Mangala",
+    "budha": "Budha",
+    "guru": "Guru",
+    "shukra": "Shukra",
+    "shani": "Shani",
+    "sani": "Shani",
 }
 
 # Amanta lunar month: name is determined by the Sun's sidereal sign at the
@@ -292,7 +306,40 @@ def _norm_vara(value: object) -> str:
     v = _norm(value)
     if not v:
         return ""
-    return VARA_ALIASES.get(v.strip().lower(), v.strip())
+    key = v.strip().lower()
+    if key.endswith(" vara"):
+        key = key[: -len(" vara")].strip()
+    return VARA_ALIASES.get(key, v.strip())
+
+
+RASI_ALIASES = {
+    "dhanus": "Dhanu",
+    "dhanu": "Dhanu",
+    "vrishabha": "Vrushaba",
+    "vrushaba": "Vrushaba",
+    "karka": "Kataka",
+    "kataka": "Kataka",
+    "kumbha": "Kumba",
+    "kumba": "Kumba",
+}
+
+
+def _norm_rasi(value: object) -> str:
+    v = _norm(value)
+    if not v:
+        return ""
+    key = v.strip().lower()
+    for name in RASI_NAMES:
+        if name.lower() == key:
+            return name
+    return RASI_ALIASES.get(key, v.strip())
+
+
+def _as_int(value: object, default: int = 0) -> int:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
 
 
 @lru_cache(maxsize=1)
@@ -304,6 +351,20 @@ def _load_rules() -> list[dict]:
         name = _norm(row.get("Festival Name"))
         if not name:
             continue
+        related: list[dict] = []
+        for rel in row.get("Related Festivals") or []:
+            if not isinstance(rel, dict):
+                continue
+            rel_name = _norm(rel.get("Festival Name") or rel.get("Event Name"))
+            if not rel_name:
+                continue
+            related.append(
+                {
+                    "festival": rel_name,
+                    "offset": _as_int(rel.get("Offset")),
+                    "recommendation": _norm(rel.get("Recommendation", "")),
+                }
+            )
         rules.append(
             {
                 "festival": name,
@@ -314,6 +375,10 @@ def _load_rules() -> list[dict]:
                 "karana": _norm(row.get("Karna", row.get("Karana", ""))),
                 "yoga": _norm(row.get("Yoga", "")),
                 "maasa": _norm(row.get("Maasa", "")),
+                "graha": _norm(row.get("Graha")),
+                "rasis": _norm_list(row.get("Rasi"), _norm_rasi),
+                "offset": _as_int(row.get("Offset")),
+                "related": related,
                 "recommendation": _norm(row.get("Recommendation", row.get("recommendation", ""))),
             }
         )
@@ -454,10 +519,22 @@ def _format_jd(jd: float, tz_name: str) -> str:
     return f"{day} {month} {year} {time_str}"
 
 
+def _tz_abbr_jd(jd: float, tz_name: str) -> str:
+    """Return the short timezone name (e.g. IST, EST) for a Julian Day."""
+    try:
+        return _jd_to_local_datetime(jd, tz_name).tzname() or ""
+    except Exception:
+        return ""
+
+
 def _with_window(name: str, jd_noon: float, get_angle, span: float, tz_name: str) -> str:
     try:
         start_jd, end_jd = _find_window(jd_noon, get_angle, span)
-        return f"{name} [{_format_jd(start_jd, tz_name)} - {_format_jd(end_jd, tz_name)}]"
+        window = f"{_format_jd(start_jd, tz_name)} - {_format_jd(end_jd, tz_name)}"
+        abbr = _tz_abbr_jd(end_jd, tz_name)
+        if abbr:
+            window = f"{window} {abbr}"
+        return f"{name} [{window}]"
     except Exception:
         return name
 
@@ -480,20 +557,38 @@ def _format_time_jd(jd: float, tz_name: str) -> str:
     return local.strftime("%I:%M %p").lstrip("0")
 
 
-def _sunrise_sunset(jd_noon: float, latitude: float, longitude: float, tz_name: str) -> tuple[str, str]:
-    # Compute sunrise/sunset for the local day at the given location.
+def _sunrise_jd(jd_noon: float, latitude: float, longitude: float) -> float | None:
+    """Julian Day of sunrise for the local day at the given location."""
     geopos = (float(longitude), float(latitude), 0.0)
     flags = swe.FLG_SWIEPH
-    def _event(rsmi: int) -> str | None:
-        try:
-            res, tret = swe.rise_trans(jd_noon - 0.5, swe.SUN, rsmi, geopos, 0.0, 0.0, flags)
-            if res == 0:
-                return _format_time_jd(tret[0], tz_name)
-        except Exception:
-            return None
+    try:
+        res, tret = swe.rise_trans(jd_noon - 0.5, swe.SUN, swe.CALC_RISE, geopos, 0.0, 0.0, flags)
+        if res == 0:
+            return float(tret[0])
+    except Exception:
         return None
-    sunrise = _event(swe.CALC_RISE) or ""
-    sunset = _event(swe.CALC_SET) or ""
+    return None
+
+
+def _sunset_jd(jd_noon: float, latitude: float, longitude: float) -> float | None:
+    """Julian Day of sunset for the local day at the given location."""
+    geopos = (float(longitude), float(latitude), 0.0)
+    flags = swe.FLG_SWIEPH
+    try:
+        res, tret = swe.rise_trans(jd_noon - 0.5, swe.SUN, swe.CALC_SET, geopos, 0.0, 0.0, flags)
+        if res == 0:
+            return float(tret[0])
+    except Exception:
+        return None
+    return None
+
+
+def _sunrise_sunset(jd_noon: float, latitude: float, longitude: float, tz_name: str) -> tuple[str, str]:
+    # Compute sunrise/sunset for the local day at the given location.
+    sr = _sunrise_jd(jd_noon, latitude, longitude)
+    ss = _sunset_jd(jd_noon, latitude, longitude)
+    sunrise = _format_time_jd(sr, tz_name) if sr is not None else ""
+    sunset = _format_time_jd(ss, tz_name) if ss is not None else ""
     return sunrise, sunset
 
 
@@ -503,43 +598,57 @@ def _sun_longitude(jd: float) -> float:
 
 
 def _find_prev_new_moon(jd: float) -> float:
-    # New moon when tithi elongation (moon-sun)%360 crosses 0.
-    angle = _tithi_angle(jd)  # 0..360
-    # estimate days since new moon
-    rate = _rate_per_day(jd, _tithi_angle, 360.0)
-    est = jd - (angle / rate)
-    lo, hi = est - 1.0, min(jd, est + 1.0)
-    # refine: find where angle wraps (crosses 360->0)
-    # ensure lo is before boundary and hi after
-    for _ in range(40):
-        mid = (lo + hi) / 2.0
-        a_mid = _tithi_angle(mid)
-        # if mid is "before" new moon in this cycle, a_mid is large (close to 360) or we use relative logic
-        # use distance from boundary in forward direction
-        if a_mid > 180.0:
-            lo = mid
-        else:
-            hi = mid
-        if (hi - lo) * 24 * 60 < 1.0:
-            break
-    return (lo + hi) / 2.0
+    # New moon when tithi elongation (moon-sun)%360 crosses 0. Scanning (rather
+    # than a linear-rate estimate) guarantees the root is actually bracketed.
+    step = 0.5
+    t = jd
+    prev_t = jd
+    prev_angle = _tithi_angle(jd)
+    limit = jd - 40.0
+    while t > limit:
+        t -= step
+        angle = _tithi_angle(t)
+        if angle > prev_angle:  # going backwards, wrapped 0 -> 360
+            lo, hi = t, prev_t
+            for _ in range(60):
+                mid = (lo + hi) / 2.0
+                if _tithi_angle(mid) > 180.0:
+                    lo = mid
+                else:
+                    hi = mid
+                if (hi - lo) * 24 * 60 < 1.0:
+                    break
+            return (lo + hi) / 2.0
+        prev_t = t
+        prev_angle = angle
+    return jd - 29.5
 
 
 def _find_next_new_moon(jd: float) -> float:
-    angle = _tithi_angle(jd)
-    rate = _rate_per_day(jd, _tithi_angle, 360.0)
-    est = jd + ((360.0 - angle) / rate)
-    lo, hi = max(jd, est - 1.0), est + 1.0
-    for _ in range(40):
-        mid = (lo + hi) / 2.0
-        a_mid = _tithi_angle(mid)
-        if a_mid > 180.0:
-            lo = mid
-        else:
-            hi = mid
-        if (hi - lo) * 24 * 60 < 1.0:
-            break
-    return (lo + hi) / 2.0
+    # New moon when tithi elongation (moon-sun)%360 crosses 0. Scan forward
+    # until the angle wraps (360 -> 0), then bisect inside that bracket.
+    step = 0.5
+    t = jd
+    prev_t = jd
+    prev_angle = _tithi_angle(jd)
+    limit = jd + 40.0
+    while t < limit:
+        t += step
+        angle = _tithi_angle(t)
+        if angle < prev_angle:  # wrapped 360 -> 0
+            lo, hi = prev_t, t
+            for _ in range(60):
+                mid = (lo + hi) / 2.0
+                if _tithi_angle(mid) > 180.0:
+                    lo = mid
+                else:
+                    hi = mid
+                if (hi - lo) * 24 * 60 < 1.0:
+                    break
+            return (lo + hi) / 2.0
+        prev_t = t
+        prev_angle = angle
+    return jd + 29.5
 
 
 def _find_sankranti_between(jd_start: float, jd_end: float) -> list[tuple[float, int]]:
@@ -603,17 +712,33 @@ def _amanta_maasa(jd: float) -> str:
     return f"Kshaya {AMANTA_MONTH_BY_SUN_SIGN[entered_sign]}"
 
 
-@lru_cache(maxsize=4096)
-def _daily_panchang(day: datetime, latitude: float, longitude: float, tz_name: str) -> dict:
+def _jd_noon_local(day: datetime, tz_name: str) -> float:
     tz = ZoneInfo(tz_name)
     local_noon = day.replace(hour=12, minute=0, second=0, microsecond=0, tzinfo=tz)
     utc = local_noon.astimezone(timezone.utc)
-    jd = swe.julday(
+    return swe.julday(
         utc.year,
         utc.month,
         utc.day,
         utc.hour + utc.minute / 60.0 + utc.second / 3600.0 + utc.microsecond / 3_600_000_000,
     )
+
+
+def _jd_for_local_time(day: datetime, tz_name: str, hour: int, minute: int = 0, second: int = 0) -> float:
+    tz = ZoneInfo(tz_name)
+    local_dt = day.replace(hour=hour, minute=minute, second=second, microsecond=0, tzinfo=tz)
+    utc = local_dt.astimezone(timezone.utc)
+    return swe.julday(
+        utc.year,
+        utc.month,
+        utc.day,
+        utc.hour + utc.minute / 60.0 + utc.second / 3600.0 + utc.microsecond / 3_600_000_000,
+    )
+
+
+def _panchang_at_jd(day: datetime, jd: float, latitude: float, longitude: float, tz_name: str) -> dict:
+    tz = ZoneInfo(tz_name)
+    local_noon = day.replace(hour=12, minute=0, second=0, microsecond=0, tzinfo=tz)
     swe.set_sid_mode(swe.SIDM_LAHIRI)
     flags = swe.FLG_SWIEPH | swe.FLG_SPEED
     sun = (swe.calc_ut(jd, swe.SUN, flags)[0][0] - swe.get_ayanamsa_ut(jd)) % 360.0
@@ -626,13 +751,19 @@ def _daily_panchang(day: datetime, latitude: float, longitude: float, tz_name: s
     vara = WEEKDAYS[local_noon.weekday()]  # Monday=0
     maasa = _amanta_maasa(jd)
 
-    # compute time windows
     tithi_full = _with_window(tithi, jd, _tithi_angle, 12.0, tz_name)
     nak_full = _with_window(pan["nakshatra"]["name"], jd, _nakshatra_angle, NAKSHATRA_SPAN, tz_name)
     yoga_full = _with_window(pan["yoga"]["name"], jd, _yoga_angle, NAKSHATRA_SPAN, tz_name)
     karana_full = _with_window(pan["karana"]["name"], jd, _karana_angle, 6.0, tz_name)
-    sunrise, sunset = _sunrise_sunset(jd, latitude, longitude, tz_name)
-    vara_full = f"{vara} [Sunrise {sunrise} - Sunset {sunset}]" if sunrise and sunset else vara
+    jd_noon = _jd_noon_local(day, tz_name)
+    sunrise, sunset = _sunrise_sunset(jd_noon, latitude, longitude, tz_name)
+    tz_abbr = day.tzname() or ""
+    tz_suffix = f" {tz_abbr}" if tz_abbr else ""
+    vara_full = (
+        f"{vara} [Sunrise {sunrise} - Sunset {sunset}{tz_suffix}]"
+        if sunrise and sunset
+        else vara
+    )
 
     return {
         "paksha": paksha,
@@ -642,13 +773,32 @@ def _daily_panchang(day: datetime, latitude: float, longitude: float, tz_name: s
         "karana": pan["karana"]["name"],
         "vara": vara,
         "maasa": maasa,
-        # formatted display values (include windows)
         "tithi_display": tithi_full,
         "nakshatra_display": nak_full,
         "yoga_display": yoga_full,
         "karana_display": karana_full,
         "vara_display": vara_full,
+        "tz_abbr": tz_abbr,
     }
+
+
+@lru_cache(maxsize=4096)
+def _daily_panchang(day: datetime, latitude: float, longitude: float, tz_name: str) -> dict:
+    jd = _jd_noon_local(day, tz_name)
+    return _panchang_at_jd(day, jd, latitude, longitude, tz_name)
+
+
+def _panchang_for_kala(day: datetime, latitude: float, longitude: float, tz_name: str, kala: str) -> dict:
+    # Night: tithi should prevail in the night on that day (evaluated at 22:00 local).
+    # Morning (default): tithi should prevail at sunrise (regular logic).
+    k = (kala or "").strip().lower()
+    jd_noon = _jd_noon_local(day, tz_name)
+    if k == "night":
+        jd = _jd_for_local_time(day, tz_name, 22, 0, 0)
+    else:
+        sr = _sunrise_jd(jd_noon, latitude, longitude)
+        jd = sr if sr is not None else jd_noon
+    return _panchang_at_jd(day, jd, latitude, longitude, tz_name)
 
 
 def _canonical_maasa(name: str) -> str:
@@ -782,6 +932,193 @@ def _planet_state(jd: float) -> dict[str, dict]:
     return state
 
 
+def _planet_sidereal_lon(jd: float, planet: str) -> float:
+    """Sidereal (Lahiri) longitude of a single planet, in degrees."""
+    swe.set_sid_mode(swe.SIDM_LAHIRI)
+    if planet == "Ketu":
+        rahu = swe.calc_ut(jd, swe.MEAN_NODE, swe.FLG_SWIEPH | swe.FLG_SPEED)[0]
+        return ((rahu[0] - swe.get_ayanamsa_ut(jd)) + 180.0) % 360.0
+    values = swe.calc_ut(jd, PLANET_IDS[planet], swe.FLG_SWIEPH | swe.FLG_SPEED)[0]
+    return (values[0] - swe.get_ayanamsa_ut(jd)) % 360.0
+
+
+PUNYA_KALA_HALF_WINDOW = timedelta(hours=6, minutes=24)
+
+
+def _sign_ingress_jd(
+    planet: str, start_sign: str, end_sign: str, jd_before: float, jd_after: float
+) -> float | None:
+    """Return the JD when ``planet`` crosses from ``start_sign`` into ``end_sign``.
+
+    ``jd_before``/``jd_after`` must bracket the crossing (typically local
+    midnights on either side of the transit day). Returns ``None`` when the
+    signs are identical or no crossing can be isolated.
+    """
+    if start_sign == end_sign or start_sign not in RASI_NAMES or end_sign not in RASI_NAMES:
+        return None
+    start_idx = RASI_NAMES.index(start_sign)
+    end_idx = RASI_NAMES.index(end_sign)
+    step = (end_idx - start_idx) % 12
+    if step == 1:  # direct motion: enter through the lower boundary
+        boundary = end_idx * 30.0
+        direct = True
+    elif step == 11:  # retrograde motion: enter through the upper boundary
+        boundary = (end_idx + 1) * 30.0 % 360.0
+        direct = False
+    else:
+        return None
+
+    def distance(jd: float) -> float:
+        lon = _planet_sidereal_lon(jd, planet)
+        diff = (lon - boundary) % 360.0 if direct else (boundary - lon) % 360.0
+        return diff - 360.0 if diff > 180.0 else diff
+
+    lo, hi = jd_before, jd_after
+    d_lo, d_hi = distance(lo), distance(hi)
+    if d_lo > 0 or d_hi < 0:
+        return None
+    for _ in range(60):
+        mid = (lo + hi) / 2.0
+        if distance(mid) < 0:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
+
+
+def _jd_to_local_datetime(jd: float, tz_name: str) -> datetime:
+    year, month, day, hour = swe.revjul(jd, swe.GREG_CAL)
+    utc = datetime(year, month, day, tzinfo=timezone.utc) + timedelta(hours=hour)
+    return utc.astimezone(ZoneInfo(tz_name))
+
+
+def _fmt_time_12h(dt: datetime) -> str:
+    hour = dt.hour % 12 or 12
+    return f"{hour}:{dt.minute:02d} {dt.strftime('%p')}"
+
+
+NAKSHATRA_RANGE_PAD_DAYS = 500
+NAKSHATRA_EPISODE_GAP_DAYS = 45
+NAKSHATRA_REMINDER_MIN_DAYS = 30
+
+
+def _fmt_day_month_year(day: date) -> str:
+    return f"{day.day} {day.strftime('%b %Y')}"
+
+
+def _fmt_intervals(intervals: list[tuple[date, date]]) -> str:
+    return " & ".join(
+        f"[{_fmt_day_month_year(first)} - {_fmt_day_month_year(last)}]"
+        for first, last in intervals
+    )
+
+
+def _group_date_intervals(
+    intervals: list[tuple[date, date]], gap_days: int
+) -> list[list[tuple[date, date]]]:
+    """Group intervals into episodes.
+
+    A gap joins two intervals only when it is short enough (``gap_days``) and
+    shorter than the stay it follows. That keeps a slow graha's retrograde
+    re-entry in one episode while treating a fast graha's recurring visits
+    (e.g. the Moon every month) as separate episodes.
+    """
+    episodes: list[list[tuple[date, date]]] = []
+    for first, last in intervals:
+        if episodes:
+            prev_first, prev_last = episodes[-1][-1]
+            gap = (first - prev_last).days
+            prev_len = (prev_last - prev_first).days
+            if gap <= gap_days and gap <= prev_len:
+                episodes[-1].append((first, last))
+                continue
+        episodes.append([(first, last)])
+    return episodes
+
+
+def _sunrise_tithi_name(
+    day: date, latitude: float, longitude: float, tz_name: str
+) -> str:
+    tz = ZoneInfo(tz_name)
+    local_noon = datetime(day.year, day.month, day.day, 12, tzinfo=tz)
+    jd_noon = _jd_noon_local(local_noon, tz_name)
+    sunrise = _sunrise_jd(jd_noon, latitude, longitude)
+    jd = sunrise if sunrise is not None else jd_noon
+    sun, moon = _sidereal_sun_moon(jd)
+    return _panchanga(sun, moon)["tithi"]["name"]
+
+
+def _lunar_month_starts(
+    start_day: date,
+    end_day: date,
+    latitude: float,
+    longitude: float,
+    tz_name: str,
+) -> list[date]:
+    """Local dates on which each lunar month begins (Shukla Pratipat at sunrise)."""
+    tz = ZoneInfo(tz_name)
+    start_dt = datetime(start_day.year, start_day.month, start_day.day, 12, tzinfo=tz)
+    end_dt = datetime(end_day.year, end_day.month, end_day.day, 12, tzinfo=tz)
+    jd = _jd_for_local_time(start_dt, tz_name, 12, 0, 0) - 10.0
+    limit = _jd_for_local_time(end_dt, tz_name, 12, 0, 0) + 10.0
+    starts: list[date] = []
+    while jd < limit:
+        new_moon = _find_next_new_moon(jd)
+        if new_moon is None or new_moon > limit:
+            break
+        new_moon_day = _jd_to_local_datetime(new_moon, tz_name).date()
+        month_start = None
+        for delta in (0, 1, 2):
+            candidate = new_moon_day + timedelta(days=delta)
+            if _sunrise_tithi_name(candidate, latitude, longitude, tz_name) == "Shukla Pratipat":
+                month_start = candidate
+                break
+        if month_start is None:
+            month_start = new_moon_day + timedelta(days=1)
+        if not starts or month_start > starts[-1]:
+            starts.append(month_start)
+        jd = new_moon + 1.0
+    return starts
+
+
+def _nakshatra_intervals(
+    days: list[date],
+    states: dict[date, dict[str, dict]],
+    planet: str,
+    targets: set[str],
+) -> list[tuple[date, date]]:
+    """Contiguous date ranges where ``planet`` is in one of ``targets``."""
+    intervals: list[tuple[date, date]] = []
+    first: date | None = None
+    last: date | None = None
+    for day in days:
+        if states[day][planet]["nakshatra"].lower() in targets:
+            if first is None:
+                first = day
+            last = day
+        elif first is not None and last is not None:
+            intervals.append((first, last))
+            first = None
+            last = None
+    if first is not None and last is not None:
+        intervals.append((first, last))
+    return intervals
+
+
+def _resolve_planets(grahas: list[str], state: dict[str, dict]) -> list[str]:
+    planets: list[str] = []
+    for graha in grahas:
+        planet = ABBR_TO_PLANET.get(graha) or (graha if graha in state else None)
+        if not planet:
+            for name in state:
+                if name.lower() == graha.lower() or PLANET_ABBR.get(name, "").lower() == graha.lower():
+                    planet = name
+                    break
+        if planet and planet in state and planet not in planets:
+            planets.append(planet)
+    return planets
+
+
 def _pos_str(s: dict) -> str:
     return f"{s['sign']} ({s['nakshatra']} {s['pada']})"
 
@@ -799,6 +1136,22 @@ def _panchangam_display(p: dict) -> str:
         f"Karana: {p['karana_display']}\n"
         f"Yoga: {p['yoga_display']}"
     )
+
+
+def panchangam_details(
+    day: str,
+    latitude: float,
+    longitude: float,
+    timezone_name: str,
+) -> dict:
+    """Return the detailed panchangam for one local date (``YYYY-MM-DD``).
+
+    Includes a ``display`` field with the multi-line block used by the daily
+    Telegram message.
+    """
+    tz = ZoneInfo(timezone_name)
+    local = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=tz)
+    return _panchangam_obj(_daily_panchang(local, latitude, longitude, timezone_name))
 
 
 def _panchangam_obj(p: dict) -> dict:
@@ -819,6 +1172,7 @@ def _panchangam_obj(p: dict) -> dict:
         "karana_name": p["karana"],
         "yoga": p["yoga_display"],
         "yoga_name": p["yoga"],
+        "tz_abbr": p.get("tz_abbr", ""),
         "summary": summary,
         "display": _panchangam_display(p),
     }
@@ -872,6 +1226,15 @@ def _retro_transition_time(prev_state, state, planet: str, prev_jd: float, jd: f
         return ""
 
 
+def _event_time(when: str, panchangam: dict) -> str:
+    """Combine a transition time with the local timezone abbreviation."""
+    when = str(when or "").strip()
+    if not when:
+        return ""
+    abbr = str((panchangam or {}).get("tz_abbr") or "").strip()
+    return f"{when} {abbr}".strip()
+
+
 def search_gochara_alerts(
     start_date: str,
     end_date: str,
@@ -922,6 +1285,7 @@ def search_gochara_alerts(
                     "description": when_text,
                     "details": when_text,
                     "type": "retrograde",
+                    "event_time": _event_time(when, panchangam),
                     "panchangam": panchangam,
                 })
 
@@ -942,7 +1306,7 @@ def search_gochara_alerts(
                 when_nak = _nakshatra_transition_time(prev_state, state, planet, prev_jd, jd, timezone_name)
                 when = when_sign or when_nak
                 event_name = f"{abbr} transits Rasi/Nakshatra"
-                when_text = f"{planet} moved from {_pos_str(prev_state[planet])} to {_pos_str(state[planet])} at {when}" if when else f"{planet} moved from {_pos_str(prev_state[planet])} to {_pos_str(state[planet])}"
+                when_text = f"{planet} moves from {_pos_str(prev_state[planet])} to {_pos_str(state[planet])} at {when}" if when else f"{planet} moves from {_pos_str(prev_state[planet])} to {_pos_str(state[planet])}"
                 alerts.append({
                     "date": date_str,
                     "alert_type": "Gochara",
@@ -952,6 +1316,7 @@ def search_gochara_alerts(
                     "description": when_text,
                     "details": when_text,
                     "type": "sign_nakshatra_change",
+                    "event_time": _event_time(when, panchangam),
                     "panchangam": panchangam,
                 })
             elif sign_changed:
@@ -967,6 +1332,7 @@ def search_gochara_alerts(
                     "description": when_text,
                     "details": when_text,
                     "type": "sign_change",
+                    "event_time": _event_time(when, panchangam),
                     "panchangam": panchangam,
                 })
             elif nak_changed and nak_only_enabled:
@@ -982,6 +1348,7 @@ def search_gochara_alerts(
                     "description": when_text,
                     "details": when_text,
                     "type": "nakshatra_change",
+                    "event_time": _event_time(when, panchangam),
                     "panchangam": panchangam,
                 })
 
@@ -1001,16 +1368,51 @@ def search_gochara_alerts(
     return uniq
 
 
-ASTRO_ALERTS_PATH = Path(__file__).resolve().parent / "data" / "astro-alerts.json"
+VRATA_ALERTS_PATH = Path(__file__).resolve().parent / "data" / "vrata-alerts.json"
+TRANSIT_ALERTS_PATH = Path(__file__).resolve().parent / "data" / "transit-alerts.json"
+FAMILY_ALERTS_PATH = Path(__file__).resolve().parent / "data" / "family-alerts.json"
+
+ABBR_TO_PLANET = {abbr: name for name, abbr in PLANET_ABBR.items()}
 
 
-@lru_cache(maxsize=1)
-def _load_astro_alert_rules() -> list[dict]:
-    with ASTRO_ALERTS_PATH.open("r", encoding="utf-8") as fh:
+def _as_list(value: object) -> list[str]:
+    """Normalize a field that may be a string, a list, or N/A into a clean list."""
+    if value is None:
+        return []
+    if isinstance(value, list):
+        items = [str(v).strip() for v in value]
+    else:
+        raw = str(value).strip()
+        if not raw or raw.lower() == "n/a":
+            return []
+        if raw.startswith("[") and raw.endswith("]"):
+            try:
+                parsed = json.loads(raw.replace("'", '"'))
+                if isinstance(parsed, list):
+                    items = [str(v).strip() for v in parsed]
+                else:
+                    items = [raw]
+            except Exception:
+                items = [raw]
+        else:
+            items = [raw]
+    return [i for i in items if i and i.lower() != "n/a"]
+
+
+def _norm_list(values: object, normalizer=_norm) -> list[str]:
+    return [normalizer(v) for v in _as_list(values) if normalizer(v)]
+
+
+def _load_panchang_rules(path: Path, name_keys: tuple[str, ...]) -> list[dict]:
+    with path.open("r", encoding="utf-8") as fh:
         data = json.load(fh)
     rules: list[dict] = []
     for row in data:
-        name = _norm(row.get("Event Name") or row.get("Festival Name"))
+        name = ""
+        for key in name_keys:
+            name = _norm(row.get(key))
+            if name:
+                break
         if not name:
             continue
         rules.append(
@@ -1023,6 +1425,43 @@ def _load_astro_alert_rules() -> list[dict]:
                 "karana": _norm(row.get("Karna", row.get("Karana", ""))),
                 "yoga": _norm(row.get("Yoga", "")),
                 "maasa": _norm(row.get("Maasa", "")),
+                "kala": _norm(row.get("Kala", "")),
+                "recommendation": _norm(row.get("Recommendation", "")),
+            }
+        )
+    return rules
+
+
+@lru_cache(maxsize=1)
+def _load_vrata_rules() -> list[dict]:
+    return _load_panchang_rules(VRATA_ALERTS_PATH, ("Event Name", "Festival Name"))
+
+
+@lru_cache(maxsize=1)
+def _load_family_rules() -> list[dict]:
+    return _load_panchang_rules(FAMILY_ALERTS_PATH, ("Festival Name", "Event Name"))
+
+
+@lru_cache(maxsize=1)
+def _load_transit_rules() -> list[dict]:
+    with TRANSIT_ALERTS_PATH.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    rules: list[dict] = []
+    for row in data:
+        name = _norm(row.get("Event Name") or row.get("Festival Name"))
+        if not name:
+            continue
+        grahas = _norm_list(row.get("Graha"), _norm)
+        rasis = _norm_list(row.get("Rasi"), _norm_rasi)
+        nakshatras = _norm_list(row.get("Nakshatra"), _norm_nakshatra)
+        if not (grahas or rasis or nakshatras):
+            continue
+        rules.append(
+            {
+                "event_name": name,
+                "grahas": grahas,
+                "rasis": rasis,
+                "nakshatras": nakshatras,
                 "recommendation": _norm(row.get("Recommendation", "")),
             }
         )
@@ -1049,22 +1488,21 @@ def _match_rule(rule: dict, p: dict) -> bool:
 
     maasa_expected = rule.get("maasa", "")
     if maasa_expected:
-        if maasa_expected.lower().startswith("su in"):
-            return False
         if not _maasa_matches(maasa_expected, p["maasa"]):
             return False
         matched_any = True
     return matched_any
 
 
-def search_vrata_alerts(
+def _search_panchang_alerts(
     start_date: str,
     end_date: str,
     latitude: float,
     longitude: float,
     timezone_name: str,
+    rules: list[dict],
+    alert_type: str,
 ) -> list[dict]:
-    # Vrata alerts come from astro-alerts.json (Event Name + Recommendation).
     tz = ZoneInfo(timezone_name)
     start = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=tz)
     end = datetime.strptime(end_date, "%Y-%m-%d").replace(tzinfo=tz)
@@ -1073,13 +1511,18 @@ def search_vrata_alerts(
     if (end - start).days > 366:
         raise ValueError("Date range cannot exceed 366 days")
 
-    rules = _load_astro_alert_rules()
     results: list[dict] = []
     seen: set[tuple[str, str]] = set()
     cur = start
     while cur <= end:
-        p = _daily_panchang(cur, latitude, longitude, timezone_name)
+        # Cache panchang per kala for this day (morning=sunrise, night=22:00 local).
+        p_cache: dict[str, dict] = {}
         for rule in rules:
+            kala = (rule.get("kala") or "").strip().lower()
+            kala_key = "night" if kala == "night" else "morning"
+            if kala_key not in p_cache:
+                p_cache[kala_key] = _panchang_for_kala(cur, latitude, longitude, timezone_name, kala_key)
+            p = p_cache[kala_key]
             if not _match_rule(rule, p):
                 continue
             key = (cur.date().isoformat(), rule["event_name"])
@@ -1090,7 +1533,7 @@ def search_vrata_alerts(
             results.append(
                 {
                     "date": cur.date().isoformat(),
-                    "alert_type": "Vrata",
+                    "alert_type": alert_type,
                     "event_name": rule["event_name"],
                     "description": recommendation,
                     "recommendation": recommendation,
@@ -1098,6 +1541,208 @@ def search_vrata_alerts(
                 }
             )
         cur += timedelta(days=1)
+
+    results.sort(key=lambda x: (x["date"], x["event_name"]))
+    return results
+
+
+def search_vrata_alerts(
+    start_date: str,
+    end_date: str,
+    latitude: float,
+    longitude: float,
+    timezone_name: str,
+) -> list[dict]:
+    """Vrata alerts from vrata-alerts.json."""
+    return _search_panchang_alerts(
+        start_date, end_date, latitude, longitude, timezone_name, _load_vrata_rules(), "Vrata"
+    )
+
+
+def search_family_alerts(
+    start_date: str,
+    end_date: str,
+    latitude: float,
+    longitude: float,
+    timezone_name: str,
+) -> list[dict]:
+    """Family alerts from family-alerts.json."""
+    return _search_panchang_alerts(
+        start_date, end_date, latitude, longitude, timezone_name, _load_family_rules(), "Family"
+    )
+
+
+def search_transit_rule_alerts(
+    start_date: str,
+    end_date: str,
+    latitude: float,
+    longitude: float,
+    timezone_name: str,
+) -> list[dict]:
+    """Graha/rasi/nakshatra based transit alerts from transit-alerts.json.
+
+    Rasi-based rules fire only on the day the graha *enters* one of the listed
+    rasis (the transit/sankranti day), not on every day it remains in that
+    sign. The message includes the punya kala window around the exact ingress
+    moment.
+
+    Nakshatra-based rules fire only on the day the graha enters one of the
+    listed nakshatras and state the full range during which the alert stays
+    valid. When that range spans more than a month, the same alert is repeated
+    on the first day of every lunar month until the range ends.
+    """
+    tz = ZoneInfo(timezone_name)
+    start = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=tz)
+    end = datetime.strptime(end_date, "%Y-%m-%d").replace(tzinfo=tz)
+    if end < start:
+        raise ValueError("start_date must be before or equal to end_date")
+    if (end - start).days > 366:
+        raise ValueError("Date range cannot exceed 366 days")
+
+    rules = _load_transit_rules()
+    results: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    start_day = start.date()
+    end_day = end.date()
+
+    # --- Rasi rules: fire only on the sign-ingress day ---------------------
+    rasi_rules = [rule for rule in rules if rule.get("rasis")]
+    if rasi_rules:
+        cur = start
+        prev_jd = _jd_for_local_time(start, timezone_name, 0, 0, 0)
+        prev_state = _planet_state(prev_jd)
+        while cur <= end:
+            next_day = cur + timedelta(days=1)
+            end_jd = _jd_for_local_time(next_day, timezone_name, 0, 0, 0)
+            end_state = _planet_state(end_jd)
+            for rule in rasi_rules:
+                rasis = [r.lower() for r in rule.get("rasis", [])]
+                for planet in _resolve_planets(rule.get("grahas", []), end_state):
+                    day_start = prev_state[planet]
+                    day_end = end_state[planet]
+                    if day_start["sign"].lower() == day_end["sign"].lower():
+                        continue
+                    if day_end["sign"].lower() not in rasis:
+                        continue
+                    ingress_jd = _sign_ingress_jd(
+                        planet, day_start["sign"], day_end["sign"], prev_jd, end_jd
+                    )
+                    window_text = ""
+                    if ingress_jd is not None:
+                        ingress_local = _jd_to_local_datetime(ingress_jd, timezone_name)
+                        start_local = ingress_local - PUNYA_KALA_HALF_WINDOW
+                        end_local = ingress_local + PUNYA_KALA_HALF_WINDOW
+                        window_text = (
+                            f", between {_fmt_time_12h(start_local)} - {_fmt_time_12h(end_local)}"
+                        )
+                    key = (cur.date().isoformat(), rule["event_name"], planet)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    recommendation = rule.get("recommendation", "") or "-"
+                    if recommendation != "-":
+                        base = recommendation.rstrip()
+                        if window_text and base.endswith("."):
+                            base = base[:-1]
+                        description = f"{base}{window_text}"
+                    else:
+                        description = window_text.lstrip(", ") or "-"
+                    results.append(
+                        {
+                            "date": cur.date().isoformat(),
+                            "alert_type": "Gochara",
+                            "event_name": rule["event_name"],
+                            "description": description,
+                            "details": description,
+                            "recommendation": recommendation,
+                            "panchangam": _panchangam_obj(
+                                _daily_panchang(cur, latitude, longitude, timezone_name)
+                            ),
+                        }
+                    )
+            prev_state = end_state
+            prev_jd = end_jd
+            cur = next_day
+
+    # --- Nakshatra rules: trigger day + monthly lunar reminders ------------
+    nakshatra_rules = [
+        rule for rule in rules if rule.get("nakshatras") and not rule.get("rasis")
+    ]
+    if nakshatra_rules:
+        scan_start = start_day - timedelta(days=NAKSHATRA_RANGE_PAD_DAYS)
+        scan_end = end_day + timedelta(days=NAKSHATRA_RANGE_PAD_DAYS)
+        days: list[date] = []
+        states: dict[date, dict[str, dict]] = {}
+        day = scan_start
+        while day <= scan_end:
+            noon = datetime(day.year, day.month, day.day, 12, tzinfo=tz)
+            states[day] = _planet_state(_jd_for_local_time(noon, timezone_name, 12, 0, 0))
+            days.append(day)
+            day += timedelta(days=1)
+
+        for rule in nakshatra_rules:
+            targets = {nak.lower() for nak in rule.get("nakshatras", [])}
+            recommendation = rule.get("recommendation", "") or "-"
+            base = recommendation.rstrip()
+            if base.endswith("."):
+                base = base[:-1]
+            for planet in _resolve_planets(rule.get("grahas", []), states[days[0]]):
+                intervals = _nakshatra_intervals(days, states, planet, targets)
+                if not intervals:
+                    continue
+                for episode in _group_date_intervals(intervals, NAKSHATRA_EPISODE_GAP_DAYS):
+                    trigger_day = episode[0][0]
+                    episode_end = episode[-1][1]
+                    if episode_end < start_day or trigger_day > end_day:
+                        continue
+                    span_days = (episode_end - trigger_day).days
+                    # Only multi-month alerts state how long they stay valid;
+                    # short stays (e.g. the Moon in a nakshatra) just show the
+                    # recommendation on the trigger day.
+                    if span_days >= NAKSHATRA_REMINDER_MIN_DAYS:
+                        interval_text = _fmt_intervals(episode)
+                        if base not in ("", "-"):
+                            description = f"{base}, between {interval_text}"
+                        else:
+                            description = f"Between {interval_text}"
+                    else:
+                        description = recommendation
+
+                    emit_days: set[date] = set()
+                    # Alert 1: the day the event actually triggers.
+                    if start_day <= trigger_day <= end_day:
+                        emit_days.add(trigger_day)
+                    # Subsequent reminders: start of every lunar month inside
+                    # the episode (only for episodes longer than a month).
+                    if span_days >= NAKSHATRA_REMINDER_MIN_DAYS:
+                        for month_start in _lunar_month_starts(
+                            trigger_day, episode_end, latitude, longitude, timezone_name
+                        ):
+                            if month_start <= trigger_day or month_start > episode_end:
+                                continue
+                            if start_day <= month_start <= end_day:
+                                emit_days.add(month_start)
+
+                    for emit_day in sorted(emit_days):
+                        key = (emit_day.isoformat(), rule["event_name"], planet)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        noon = datetime(
+                            emit_day.year, emit_day.month, emit_day.day, 12, tzinfo=tz
+                        )
+                        p = _daily_panchang(noon, latitude, longitude, timezone_name)
+                        results.append(
+                            {
+                                "date": emit_day.isoformat(),
+                                "alert_type": "Gochara",
+                                "event_name": rule["event_name"],
+                                "description": description,
+                                "details": description,
+                                "recommendation": recommendation,
+                                "panchangam": _panchangam_obj(p),
+                            }
+                        )
 
     results.sort(key=lambda x: (x["date"], x["event_name"]))
     return results
@@ -1112,14 +1757,26 @@ def search_all_alerts(
 ) -> list[dict]:
     festivals = search_festivals(start_date, end_date, latitude, longitude, timezone_name)
     gochara = search_gochara_alerts(start_date, end_date, latitude, longitude, timezone_name)
+    transit_rules = search_transit_rule_alerts(start_date, end_date, latitude, longitude, timezone_name)
     vrata = search_vrata_alerts(start_date, end_date, latitude, longitude, timezone_name)
+    family = search_family_alerts(start_date, end_date, latitude, longitude, timezone_name)
     all_items = []
     for g in gochara:
         all_items.append({
             "date": g["date"],
             "alert_type": "Gochara",
             "event_name": g.get("event_name") or g.get("event", ""),
+            "event_time": g.get("event_time", ""),
             "description": g.get("details") or g.get("description", ""),
+            "panchangam": g.get("panchangam"),
+        })
+    for g in transit_rules:
+        all_items.append({
+            "date": g["date"],
+            "alert_type": "Gochara",
+            "event_name": g.get("event_name", ""),
+            "event_time": g.get("event_time", ""),
+            "description": g.get("details") or g.get("description") or g.get("recommendation", "-"),
             "panchangam": g.get("panchangam"),
         })
     for v in vrata:
@@ -1130,6 +1787,14 @@ def search_all_alerts(
             "description": v.get("description") or v.get("recommendation", "-"),
             "panchangam": v.get("panchangam"),
         })
+    for f in family:
+        all_items.append({
+            "date": f["date"],
+            "alert_type": "Family",
+            "event_name": f.get("event_name", ""),
+            "description": f.get("description") or f.get("recommendation", "-"),
+            "panchangam": f.get("panchangam"),
+        })
     for f in festivals:
         all_items.append({
             "date": f["date"],
@@ -1139,7 +1804,7 @@ def search_all_alerts(
             "panchangam": f.get("panchangam"),
         })
     # sort by date then type
-    order = {"Gochara": 0, "Vrata": 1, "Festival": 2}
+    order = {"Gochara": 0, "Vrata": 1, "Family": 2, "Festival": 3}
     all_items.sort(key=lambda x: (x["date"], order.get(x["alert_type"], 9), x["event_name"]))
     return all_items
 
@@ -1160,37 +1825,112 @@ def search_festivals(
         raise ValueError("Date range cannot exceed 366 days")
 
     rules = _load_rules()
+    panchang_rules = [rule for rule in rules if not rule.get("rasis")]
+    ingress_rules = [rule for rule in rules if rule.get("rasis")]
     results: list[dict] = []
     seen: set[tuple[str, str]] = set()
+
+    def record(when: datetime, rule: dict, panchang: dict) -> None:
+        key = (when.date().isoformat(), rule["festival"])
+        if key in seen:
+            return
+        seen.add(key)
+        results.append(
+            {
+                "date": when.date().isoformat(),
+                "alert_type": "Festival",
+                "event_name": rule["festival"],
+                "festival": rule["festival"],
+                "description": rule.get("recommendation", "") or f"Celebrate {rule['festival']}",
+                "recommendation": rule.get("recommendation", ""),
+                "paksha": panchang["paksha"],
+                "tithi": panchang["tithi_display"],
+                "vara": panchang["vara_display"],
+                "nakshatra": panchang["nakshatra_display"],
+                "karana": panchang["karana_display"],
+                "yoga": panchang["yoga_display"],
+                "maasa": panchang["maasa"],
+                "panchangam": _panchangam_obj(panchang),
+            }
+        )
+
+    # Panchang (tithi/nakshatra/etc.) based rules.
     cur = start
     while cur <= end:
         p = _daily_panchang(cur, latitude, longitude, timezone_name)
-        for rule in rules:
-            if not _matches(rule, p):
-                continue
-            key = (cur.date().isoformat(), rule["festival"])
-            if key in seen:
-                continue
-            seen.add(key)
-            results.append(
-                {
-                    "date": cur.date().isoformat(),
-                    "alert_type": "Festival",
-                    "event_name": rule["festival"],
-                    "festival": rule["festival"],
-                    "description": rule.get("recommendation", "") or f"Celebrate {rule['festival']}",
-                    "recommendation": rule.get("recommendation", ""),
-                    "paksha": p["paksha"],
-                    "tithi": p["tithi_display"],
-                    "vara": p["vara_display"],
-                    "nakshatra": p["nakshatra_display"],
-                    "karana": p["karana_display"],
-                    "yoga": p["yoga_display"],
-                    "maasa": p["maasa"],
-                    "panchangam": _panchangam_obj(p),
-                }
-            )
+        for rule in panchang_rules:
+            if _matches(rule, p):
+                record(cur, rule, p)
         cur += timedelta(days=1)
+
+    # Graha/Rasi rules fire on the day the graha enters the sign. An optional
+    # "Offset" shifts the alert relative to the ingress day (e.g. Bhogi = -1,
+    # Kanuma = +1, Mukkanuma = +2 days from Makara Sankranti).
+    if ingress_rules:
+        offsets = [rule.get("offset", 0) for rule in ingress_rules]
+        for rule in ingress_rules:
+            offsets.extend(rel.get("offset", 0) for rel in rule.get("related", []))
+        scan_start = start - timedelta(days=max(0, max(offsets)))
+        scan_end = end + timedelta(days=max(0, -min(offsets)))
+        prev_jd = _jd_for_local_time(scan_start, timezone_name, 0, 0, 0)
+        prev_state = _planet_state(prev_jd)
+        cur = scan_start
+        while cur <= scan_end:
+            next_day = cur + timedelta(days=1)
+            end_jd = _jd_for_local_time(next_day, timezone_name, 0, 0, 0)
+            end_state = _planet_state(end_jd)
+            for rule in ingress_rules:
+                graha = rule.get("graha", "")
+                planet = ABBR_TO_PLANET.get(graha) or (graha if graha in end_state else None)
+                if not planet:
+                    for name in end_state:
+                        if name.lower() == graha.lower() or PLANET_ABBR.get(name, "").lower() == graha.lower():
+                            planet = name
+                            break
+                if not planet or planet not in end_state:
+                    continue
+                day_start = prev_state[planet]
+                day_end = end_state[planet]
+                if day_start["sign"].lower() == day_end["sign"].lower():
+                    continue
+                rasis = [r.lower() for r in rule.get("rasis", [])]
+                if day_end["sign"].lower() not in rasis:
+                    continue
+                ingress_jd = _sign_ingress_jd(
+                    planet, day_start["sign"], day_end["sign"], prev_jd, end_jd
+                )
+                if ingress_jd is None:
+                    continue
+                ingress_day = _jd_to_local_datetime(ingress_jd, timezone_name).date()
+                target_day = ingress_day + timedelta(days=rule.get("offset", 0))
+                if start.date() <= target_day <= end.date():
+                    target = datetime(
+                        target_day.year, target_day.month, target_day.day, tzinfo=tz
+                    )
+                    record(
+                        target,
+                        rule,
+                        _daily_panchang(target, latitude, longitude, timezone_name),
+                    )
+                for rel in rule.get("related", []):
+                    rel_day = target_day + timedelta(days=rel["offset"])
+                    if not (start.date() <= rel_day <= end.date()):
+                        continue
+                    rel_dt = datetime(
+                        rel_day.year, rel_day.month, rel_day.day, tzinfo=tz
+                    )
+                    rel_rule = {
+                        "festival": rel["festival"],
+                        "recommendation": rel["recommendation"],
+                    }
+                    record(
+                        rel_dt,
+                        rel_rule,
+                        _daily_panchang(rel_dt, latitude, longitude, timezone_name),
+                    )
+            prev_state = end_state
+            prev_jd = end_jd
+            cur = next_day
 
     results.sort(key=lambda x: (x["date"], x["festival"]))
     return results

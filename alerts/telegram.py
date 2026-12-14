@@ -21,8 +21,10 @@ import requests
 
 from .messaging import (
     TYPE_EMOJI,
+    TYPE_ORDER,
     chunk_blocks,
     format_date,
+    format_day,
     group_by_date,
     order_day_rows,
     panchangam_summary,
@@ -39,6 +41,100 @@ class TelegramError(RuntimeError):
 
 def _escape(value: object) -> str:
     return html.escape(str(value or ""), quote=False)
+
+
+def _groups_by_type(rows: Sequence[dict]) -> list[tuple[str, list[dict]]]:
+    groups: dict[str, list[dict]] = {}
+    for row in order_day_rows(rows):
+        groups.setdefault(str(row.get("alert_type", "")), []).append(row)
+    return sorted(groups.items(), key=lambda item: TYPE_ORDER.get(item[0], 9))
+
+
+def _event_names(rows: Sequence[dict]) -> str:
+    names: list[str] = []
+    for row in rows:
+        name = str(row.get("event_name") or "").strip()
+        if not name:
+            continue
+        event_time = str(row.get("event_time") or "").strip()
+        label = f"{name} at {event_time}" if event_time else name
+        if label not in names:
+            names.append(label)
+    return _escape(", ".join(names) or "-")
+
+
+def build_weekly_block(
+    rows: Iterable[dict],
+    start: date,
+    end: date,
+    location_name: str,
+    title: str = "Nava Jyothisha — Vedic Alerts",
+) -> str:
+    """Compact Sunday→Saturday overview: date, then one line per alert type."""
+    grouped = group_by_date(rows)
+    lines = [
+        _escape(title),
+        f"{_escape(format_day(start.isoformat()))} → "
+        f"{_escape(format_day(end.isoformat()))} · {_escape(location_name)}",
+    ]
+    has_alerts = False
+    for day in sorted(grouped):
+        day_rows = grouped[day]
+        if not day_rows:
+            continue
+        has_alerts = True
+        lines.append("")
+        lines.append(_escape(format_day(day)))
+        for alert_type, type_rows in _groups_by_type(day_rows):
+            emoji = TYPE_EMOJI.get(alert_type, "•")
+            lines.append(f"{emoji} {_escape(alert_type)} — {_event_names(type_rows)}")
+    if not has_alerts:
+        lines.extend(["", "No alerts in this window."])
+    return "\n".join(lines)
+
+
+def build_daily_block(
+    rows: Iterable[dict],
+    day: date,
+    panchangam_display: str = "",
+    max_description_chars: int = 240,
+    location_name: str = "",
+    include_location: bool = False,
+) -> str:
+    """Daily message: date, detailed panchangam, then each alert with details."""
+    day_key = day.isoformat()
+    day_rows = group_by_date(rows).get(day_key, [])
+
+    display = str(panchangam_display or "").strip()
+    if not display:
+        for row in day_rows:
+            panchangam = row.get("panchangam") or {}
+            display = str(panchangam.get("display") or "").strip()
+            if display:
+                break
+
+    header = _escape(format_day(day_key))
+    if include_location and location_name:
+        header = f"{header} · {_escape(location_name)}"
+    lines = [header]
+    if display:
+        lines.extend(["", _escape(display)])
+
+    seen: set[tuple[str, str]] = set()
+    for row in order_day_rows(day_rows):
+        alert_type = str(row.get("alert_type", ""))
+        name = str(row.get("event_name") or "").strip()
+        key = (alert_type, name)
+        if key in seen:
+            continue
+        seen.add(key)
+        emoji = TYPE_EMOJI.get(alert_type, "•")
+        lines.append("")
+        lines.append(f"{emoji} {_escape(alert_type)} — {_escape(name or '-')}")
+        text = truncate(row.get("description"), max_description_chars)
+        if text and text != "-":
+            lines.append(_escape(text))
+    return "\n".join(lines)
 
 
 def build_blocks(
@@ -90,15 +186,41 @@ def build_messages(
     title: str = "Nava Jyothisha — Vedic Alerts",
     max_description_chars: int = 240,
     max_chars: int = DEFAULT_MAX_CHARS,
+    mode: str = "digest",
+    panchangam_display: str = "",
+    include_location_in_daily: bool = False,
 ) -> list[str]:
-    blocks = build_blocks(
-        rows,
-        start,
-        end,
-        location_name,
-        title=title,
-        max_description_chars=max_description_chars,
-    )
+    """Build one or more Telegram messages.
+
+    ``mode="weekly"`` gives the compact Sunday→Saturday overview,
+    ``mode="daily"`` gives a single day with the detailed panchangam, and
+    ``mode="digest"`` keeps the previous multi-day digest.
+    """
+    rows = list(rows)
+    if mode == "weekly":
+        blocks = [
+            build_weekly_block(rows, start, end, location_name, title=title)
+        ]
+    elif mode == "daily":
+        blocks = [
+            build_daily_block(
+                rows,
+                start,
+                panchangam_display=panchangam_display,
+                max_description_chars=max_description_chars,
+                location_name=location_name,
+                include_location=include_location_in_daily,
+            )
+        ]
+    else:
+        blocks = build_blocks(
+            rows,
+            start,
+            end,
+            location_name,
+            title=title,
+            max_description_chars=max_description_chars,
+        )
     return chunk_blocks(blocks, max_chars)
 
 

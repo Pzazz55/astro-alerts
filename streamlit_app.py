@@ -37,7 +37,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-ALERT_TYPES = ("Gochara", "Vrata", "Festival")
+ALERT_TYPES = ("Gochara", "Vrata", "Family", "Festival")
 
 # Default location shown on first load.
 DEFAULT_LOCATION = {
@@ -51,6 +51,7 @@ DEFAULT_TIMEZONE = DEFAULT_LOCATION["timezone"]
 TYPE_STYLE = {
     "Gochara": "background-color: #e0f2fe; color: #075985; font-weight: 600;",
     "Vrata": "background-color: #fef3c7; color: #92400e; font-weight: 600;",
+    "Family": "background-color: #fce7f3; color: #9d174d; font-weight: 600;",
     "Festival": "background-color: #d1fae5; color: #065f46; font-weight: 600;",
 }
 
@@ -101,7 +102,7 @@ st.markdown(
     <div class="hero">
       <span class="badge">Nava Jyothisha</span>
       <h1>Vedic Alerts</h1>
-      <p>Gochara transits, Vratas, and Festivals for a date range at your chosen
+      <p>Gochara transits, Vratas, Family occasions, and Festivals for a date range at your chosen
       location — calculated from the Swiss Ephemeris panchang.</p>
     </div>
     """,
@@ -386,11 +387,12 @@ else:
         st.caption(f"{location_name} [{meta['latitude']:.4f} - {meta['longitude']:.4f}] {tz_label}")
 
     counts = {t: sum(1 for row in filtered if row.get("alert_type") == t) for t in ALERT_TYPES}
-    metric_cols = st.columns(4)
+    metric_cols = st.columns(5)
     metric_cols[0].metric("Total alerts", len(filtered))
     metric_cols[1].metric("Gochara", counts["Gochara"])
     metric_cols[2].metric("Vrata", counts["Vrata"])
-    metric_cols[3].metric("Festival", counts["Festival"])
+    metric_cols[3].metric("Family", counts["Family"])
+    metric_cols[4].metric("Festival", counts["Festival"])
 
     if not filtered:
         st.info(
@@ -494,8 +496,9 @@ else:
                 st.markdown("---")
 
 st.markdown(
-    '<div class="footer">Sources: <code>alerts/data/astro-alerts.json</code> and '
-    '<code>alerts/data/festival-alerts.json</code> · '
+    '<div class="footer">Sources: <code>alerts/data/transit-alerts.json</code>, '
+    '<code>alerts/data/vrata-alerts.json</code>, <code>alerts/data/family-alerts.json</code>, '
+    'and <code>alerts/data/festival-alerts.json</code> · '
     'Positions: Swiss Ephemeris (Lahiri sidereal)</div>',
     unsafe_allow_html=True,
 )

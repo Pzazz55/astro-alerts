@@ -2,21 +2,32 @@
   "schedule": {
     "time": "06:00",
     "timezone": "Asia/Kolkata",
-    "lookahead_days": 7,
-    "include_today": true
+    "include_today": true,
+    "weekly_send_day": "friday"
   },
-  "location": {
-    "name": "Bengaluru, India",
-    "latitude": 12.9716,
-    "longitude": 77.5946
-  },
+  "locations": [
+    {
+      "name": "Visakhapatnam, India",
+      "latitude": 17.6801,
+      "longitude": 83.2016,
+      "timezone": "Asia/Kolkata"
+    },
+    {
+      "name": "Charlotte, NC, USA",
+      "latitude": 35.2271,
+      "longitude": -80.8431,
+      "timezone": "America/New_York"
+    }
+  ],
   "alert_types": [
     "Gochara",
     "Vrata",
+    "Family",
     "Festival"
   ],
   "message": {
     "title": "Nava Jyothisha — Vedic Alerts",
+    "daily_include_location": true,
     "max_description_chars": 240,
     "max_message_chars": 3800,
     "send_when_empty": false

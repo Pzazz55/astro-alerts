@@ -1,0 +1,57 @@
+name: Weekly Telegram alerts
+
+# Runs every Friday at 06:00 Asia/Kolkata (UTC+05:30) = Friday 00:30 UTC.
+# Covers the upcoming Sunday → Saturday for every location in config.json.
+# Keep this cron in sync with config.json. After editing config.json run:
+#   python send_telegram_alerts.py --mode weekly --sync-workflow
+# Or regenerate the UTC cron manually with:
+#   python send_telegram_alerts.py --mode weekly --print-cron
+on:
+  schedule:
+    - cron: "30 0 * * 5"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview the message without sending it"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telegram-weekly-alerts
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Verify schedule matches workflow
+        if: github.event_name == 'schedule'
+        run: python send_telegram_alerts.py --mode weekly --check-workflow-cron
+
+      - name: Preview alerts
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: python send_telegram_alerts.py --mode weekly --dry-run
+
+      - name: Send alerts
+        if: github.event_name == 'schedule' || !inputs.dry_run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python send_telegram_alerts.py --mode weekly

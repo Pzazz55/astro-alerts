@@ -5,12 +5,25 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Iterable, Sequence
 
+from .festival_alerts import WEEKDAYS
+
 TYPE_EMOJI = {
     "Gochara": "🪐",
     "Vrata": "🌙",
+    "Family": "👨‍👩‍👧‍👦",
     "Festival": "🎉",
 }
-TYPE_ORDER = {"Gochara": 0, "Vrata": 1, "Festival": 2}
+TYPE_ORDER = {"Festival": 0, "Gochara": 1, "Vrata": 2, "Family": 3}
+
+ENGLISH_WEEKDAYS = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
 
 
 def format_date(value: str) -> str:
@@ -18,7 +31,16 @@ def format_date(value: str) -> str:
         parsed = datetime.strptime(value, "%Y-%m-%d").date()
     except (TypeError, ValueError):
         return str(value)
-    return parsed.strftime("%d %b %Y (%A)")
+    return f"{parsed.strftime('%d %b %Y')} ({WEEKDAYS[parsed.weekday()]} Vara)"
+
+
+def format_day(value: str) -> str:
+    """Format a date as ``13 Dec 2026 (Sunday)`` for Telegram headers."""
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return str(value)
+    return f"{parsed.strftime('%d %b %Y')} ({ENGLISH_WEEKDAYS[parsed.weekday()]})"
 
 
 def truncate(value: object, limit: int) -> str:
