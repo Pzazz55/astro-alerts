@@ -103,7 +103,12 @@ def build_daily_block(
 ) -> str:
     """Daily message: date, detailed panchangam, then each alert with details."""
     day_key = day.isoformat()
-    day_rows = group_by_date(rows).get(day_key, [])
+    # A daily message never includes alerts from any other date.
+    day_rows = [
+        row
+        for row in group_by_date(rows).get(day_key, [])
+        if str(row.get("date", "")) == day_key
+    ]
 
     display = str(panchangam_display or "").strip()
     if not display:

@@ -1,22 +1,44 @@
 {
   "schedule": {
-    "time": "06:00",
-    "timezone": "Asia/Kolkata",
     "include_today": true,
-    "weekly_send_day": "friday"
+    "daily": {
+      "time": "06:00"
+    },
+    "weekly": {
+      "time": "08:00",
+      "send_day": "friday"
+    }
   },
   "locations": [
     {
       "name": "Visakhapatnam, India",
       "latitude": 17.6801,
       "longitude": 83.2016,
-      "timezone": "Asia/Kolkata"
+      "timezone": "Asia/Kolkata",
+      "schedules": {
+        "daily": {
+          "time": "06:00"
+        },
+        "weekly": {
+          "time": "08:00",
+          "send_day": "friday"
+        }
+      }
     },
     {
       "name": "Charlotte, NC, USA",
       "latitude": 35.2271,
       "longitude": -80.8431,
-      "timezone": "America/New_York"
+      "timezone": "America/New_York",
+      "schedules": {
+        "daily": {
+          "time": "06:00"
+        },
+        "weekly": {
+          "time": "08:00",
+          "send_day": "friday"
+        }
+      }
     }
   ],
   "alert_types": [

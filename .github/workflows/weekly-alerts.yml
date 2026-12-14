@@ -1,14 +1,20 @@
 name: Weekly Telegram alerts
 
-# Runs every Friday at 06:00 Asia/Kolkata (UTC+05:30) = Friday 00:30 UTC.
-# Covers the upcoming Sunday → Saturday for every location in config.json.
-# Keep this cron in sync with config.json. After editing config.json run:
+# Each location sends at its own local time from config.json:
+#   Visakhapatnam — Friday 08:00 IST (Friday 02:30 UTC)
+#   Charlotte     — Friday 08:00 America/New_York (12:00 UTC in EDT, 13:00 UTC in EST)
+# The script's --due-only flag sends only the location whose local time is due,
+# so the two Charlotte crons never double-send across a DST change.
+# Covers the upcoming Sunday → Saturday for every location.
+# Keep these crons in sync with config.json. After editing config.json run:
 #   python send_telegram_alerts.py --mode weekly --sync-workflow
-# Or regenerate the UTC cron manually with:
+# Or regenerate the UTC crons manually with:
 #   python send_telegram_alerts.py --mode weekly --print-cron
 on:
   schedule:
-    - cron: "30 0 * * 5"
+    - cron: "30 2 * * 5"
+    - cron: "0 12 * * 5"
+    - cron: "0 13 * * 5"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -49,8 +55,15 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.dry_run
         run: python send_telegram_alerts.py --mode weekly --dry-run
 
-      - name: Send alerts
-        if: github.event_name == 'schedule' || !inputs.dry_run
+      - name: Send alerts (scheduled run)
+        if: github.event_name == 'schedule'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python send_telegram_alerts.py --mode weekly --due-only
+
+      - name: Send alerts (manual run)
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

@@ -18,13 +18,14 @@ through GitHub Actions and can send the current report to Telegram from the UI.
 - Results table with a daily panchangam summary (maasa, paksha, tithi, vara,
   nakshatra, karana, yoga).
 - Detailed panchangam view and CSV download.
-- **Telegram**: a daily alert with the detailed panchangam (every day at 6 AM
-  IST) and a compact weekly overview (Friday 6 AM IST for the upcoming
-  Sunday→Saturday), scheduled by GitHub Actions, plus a **Send these alerts to
-  Telegram** button in the app. Every configured location receives its own
-  message, with panchang times shown in that location's timezone (IST, EST, …).
-- **Configurable locations**: add or remove places in `config.json`; each place
-  can use its own timezone and, optionally, its own Telegram chat.
+- **Telegram**: a daily alert with the detailed panchangam and a compact weekly
+  overview (upcoming Sunday→Saturday), both scheduled by GitHub Actions at each
+  location's own local time, plus a **Send these alerts to Telegram** button in
+  the app. Every configured location receives its own message, with panchang
+  and event times shown in that location's timezone (IST, EST, EDT, …).
+- **Configurable locations and schedules**: add or remove places in
+  `config.json`; each place sets its own timezone, daily send time, weekly day
+  and time, and (optionally) its own Telegram chat.
 - Results are cached in the session, so changing filters does not recompute.
 
 ## Project structure
@@ -44,8 +45,9 @@ alerts/
     vrata-alerts.json            Vrata source rules
     family-alerts.json           Family occasion rules
     festival-alerts.json         Festival source rules
-.github/workflows/daily-alerts.yml    Daily 6 AM Telegram workflow
-.github/workflows/weekly-alerts.yml   Friday 6 AM weekly Telegram workflow
+.github/workflows/daily-alerts.yml    Daily per-location Telegram workflow
+.github/workflows/weekly-alerts.yml   Friday per-location weekly Telegram workflow
+tests/test_scheduling.py         Per-location time/timezone/window tests
 requirements.txt                 Python dependencies
 .streamlit/config.toml           Theme and server settings
 ```
@@ -138,48 +140,60 @@ Locally, the same values can be exported as environment variables or placed in
 
 ## Telegram delivery (GitHub Actions)
 
-Two scheduled messages are sent for **every configured location**, both at
-**06:00 Asia/Kolkata** (no DST):
+Every configured location gets its own **daily** and **weekly** message. The
+send time is chosen *in that location's timezone*, so Charlotte can receive at
+6 AM Eastern while Visakhapatnam receives at 6 AM India time.
 
-| Message | Workflow | Cron (UTC) | Window |
-|---|---|---|---|
-| **Daily** | `.github/workflows/daily-alerts.yml` | `30 0 * * *` | that day |
-| **Weekly** | `.github/workflows/weekly-alerts.yml` | `30 0 * * 5` (Friday) | upcoming Sunday → Saturday |
+| Location | Daily | Weekly |
+|---|---|---|
+| Visakhapatnam, India | 06:00 IST (00:30 UTC) | Friday 08:00 IST (02:30 UTC) |
+| Charlotte, NC, USA | 06:00 EST/EDT (11:00/10:00 UTC) | Friday 08:00 EST/EDT (13:00/12:00 UTC) |
 
 The **daily** message lists the day's detailed panchangam (maasa, paksha,
 tithi, vara, nakshatra, karana, yoga) followed by each alert and its
-description. The **weekly** message is a compact overview: one line per day
+description. It always covers exactly one calendar day. The **weekly** message
+is a compact overview of the upcoming **Sunday → Saturday**: one line per day
 with the alert types and event names, without panchangam or descriptions.
 Gochara lines in the weekly message include the transition time in the
 location's timezone.
 
 Each workflow also supports manual runs from **Actions → … → Run workflow**,
-optionally with **dry_run** enabled to preview without sending.
+optionally with **dry_run** enabled to preview without sending. Scheduled runs
+use `--due-only`, so a run triggered for one location does not send the other
+location's message early.
 
-### Configure the schedule and locations
+### Configure locations, timezones, and send times
 
-Edit `config.json` in the repository root:
+Edit `config.json` in the repository root. Every location controls its own
+send times:
 
 ```json
 {
   "schedule": {
-    "time": "06:00",
-    "timezone": "Asia/Kolkata",
     "include_today": true,
-    "weekly_send_day": "friday"
+    "daily": { "time": "06:00" },
+    "weekly": { "time": "08:00", "send_day": "friday" }
   },
   "locations": [
     {
       "name": "Visakhapatnam, India",
       "latitude": 17.6801,
       "longitude": 83.2016,
-      "timezone": "Asia/Kolkata"
+      "timezone": "Asia/Kolkata",
+      "schedules": {
+        "daily": { "time": "06:00" },
+        "weekly": { "time": "08:00", "send_day": "friday" }
+      }
     },
     {
       "name": "Charlotte, NC, USA",
       "latitude": 35.2271,
       "longitude": -80.8431,
-      "timezone": "America/New_York"
+      "timezone": "America/New_York",
+      "schedules": {
+        "daily": { "time": "06:00" },
+        "weekly": { "time": "08:00", "send_day": "friday" }
+      }
     }
   ],
   "message": {
@@ -189,23 +203,34 @@ Edit `config.json` in the repository root:
 }
 ```
 
-- `schedule.time` / `schedule.timezone` — when both messages are sent. The
-  default `06:00` / `Asia/Kolkata` means **6 AM IST** for every location.
-- `schedule.include_today` — the daily message includes today; otherwise tomorrow.
-- `schedule.weekly_send_day` — local weekday for the weekly cron (`friday`).
-- `locations` — one entry per place. `name` is the label shown in the weekly
-  header and the daily header (when enabled), and `timezone` is the IANA zone
-  used for that place's panchang, sunrise/sunset, and event times.
+- `locations[].name` — label shown in the daily/weekly headers.
+- `locations[].latitude` / `longitude` — coordinates used for the panchang and
+  alert calculations.
+- `locations[].timezone` — IANA zone used for that location's panchang,
+  sunrise/sunset, event times, **and its send time**. Change this one value to
+  move both the displayed times and the send time to another zone.
+- `locations[].schedules.daily` / `.weekly` — when this location is sent:
+  - `time` — local 24-hour `HH:MM` in the location's `timezone`.
+  - `timezone` — optional override if the send time should use a different zone
+    than the location's display timezone.
+  - `send_day` — weekly only; local weekday, e.g. `friday`.
+- `schedule.daily` / `schedule.weekly` — global fallback times for locations
+  that omit their own `schedules`. A location still uses its own timezone by
+  default.
+- `schedule.include_today` — daily message includes today; otherwise tomorrow.
 - `message.daily_include_location` — include `· Location` in the daily header
   (default `true`). Set it to `false` to match the sample daily message exactly.
 - `message.send_when_empty` — weekly: send a "no alerts" message when nothing
   matches. The daily message is always sent because it contains the panchangam.
 
-The message *window* follows `schedule.timezone` (6 AM IST). All locations get
-the same calendar dates; each location's panchang, sunrise/sunset, and event
-times are calculated in that location's own `timezone`. Charlotte's daily
-message is therefore for the same date as Visakhapatnam's, but its times are
-shown in Eastern time (EST/EDT).
+For example, to send Charlotte's daily alert at **7 AM Eastern** instead of
+6 AM, change only `locations[1].schedules.daily.time` to `"07:00"`. Its times
+remain in `America/New_York`. To add a third city, add another location object,
+then regenerate the workflow crons (see below).
+
+The daily window is always one day. The weekly window is the upcoming
+Sunday → Saturday for each location. `--lookahead` is ignored in daily mode; it
+only widens the weekly window for testing.
 
 To send each location to a different Telegram chat, add a `chat_id_env` to a
 location entry. The variable is read at run time and falls back to the global
@@ -224,6 +249,15 @@ location entry. The variable is read at run time and falls back to the global
 Then add `TELEGRAM_CHAT_ID_CHARLOTTE` as a GitHub Actions secret (and in
 `.streamlit/secrets.toml` if you use the in-app send button). A location can
 also override the bot token with `bot_token_env`.
+
+### How local times reach GitHub Actions
+
+GitHub Actions cron expressions are always in **UTC**. The helper converts each
+location's local `time` + `timezone` into the UTC crons that go in the workflow
+files. Because GitHub cron cannot follow daylight saving, a US location gets two
+crons (one for EST, one for EDT). Scheduled jobs pass `--due-only`; the script
+then sends only the location whose own local clock matches its configured send
+time, so the extra cron never double-sends.
 
 ### First-time GitHub Actions checklist
 
@@ -246,35 +280,38 @@ also override the bot token with `bot_token_env`.
    ```
 
 Scheduled GitHub Actions are not instant: a 06:00 run often starts a few
-minutes late during busy periods. Also keep the repository active — GitHub may
-disable scheduled workflows after 60 days without repository activity.
+minutes late during busy periods. The due window allows up to an hour of delay.
+Also keep the repository active — GitHub may disable scheduled workflows after
+60 days without repository activity.
 
-### Changing the run time
+### Changing a run time
 
-GitHub Actions cron expressions are always in **UTC**, while `config.json`
-uses a local **time + timezone**. After changing `schedule.time`,
-`schedule.timezone`, or `schedule.weekly_send_day`, let the helper rewrite the
-workflow crons:
+After editing a location's `schedules` (or the global fallback), print the new
+UTC crons and let the helper rewrite the workflow files:
 
 ```bash
+python send_telegram_alerts.py --mode daily --print-cron
+python send_telegram_alerts.py --mode weekly --print-cron
+
 python send_telegram_alerts.py --mode daily --sync-workflow
 python send_telegram_alerts.py --mode weekly --sync-workflow
 ```
 
-Commit the updated workflows. To only print the cron without editing files:
+`--sync-workflow` rewrites the cron lines and adds or removes lines when you
+add/remove a location. Commit the updated workflows. To verify without editing:
 
 ```bash
-python send_telegram_alerts.py --mode daily --print-cron   # 30 0 * * *
-python send_telegram_alerts.py --mode weekly --print-cron  # 30 0 * * 5
+python send_telegram_alerts.py --mode daily --check-workflow-cron
+python send_telegram_alerts.py --mode weekly --check-workflow-cron
 ```
 
-The workflows run the same checks before sending, so a mismatch fails the job
+The workflows run the same check before sending, so a mismatch fails the job
 with the expected cron instead of silently running at the wrong time.
 
-> Timezones with daylight saving can shift the local *displayed* times by an
-> hour during part of the year; times are always rendered with the correct
-> abbreviation for that date (IST for India, EST/EDT for Charlotte). The send
-> time itself stays at 06:00 Asia/Kolkata, which has no DST.
+> Daylight saving changes the UTC time, not the local send time: Charlotte is
+> always 6 AM local, which is 11:00 UTC in winter (EST) and 10:00 UTC in summer
+> (EDT). Displayed panchang and event times use the same correct abbreviation
+> (IST, EST, EDT) for the date being shown.
 
 ## Local preview and manual sends
 
@@ -291,13 +328,19 @@ python send_telegram_alerts.py --mode daily --dry-run --date 2026-12-14
 # Preview only one configured location (name substring, case-insensitive)
 python send_telegram_alerts.py --mode weekly --dry-run --location Charlotte
 
+# See which locations are due at a given UTC instant (testing aid)
+python send_telegram_alerts.py --mode daily --due-only --now 2026-12-14T11:00:00Z --dry-run
+python send_telegram_alerts.py --mode weekly --due-only --now 2026-12-18T13:00:00Z --dry-run
+
 # Send now to every configured location (requires Telegram credentials)
 python send_telegram_alerts.py --mode daily
 ```
 
 `--date` anchors the window (the weekly mode finds the upcoming Sunday);
-`--lookahead` widens the window for testing. `--dry-run` prints one labelled
-preview per configured location.
+`--lookahead` widens the weekly window for testing and is ignored in daily mode.
+`--dry-run` prints one labelled preview per configured location.
+`--due-only` keeps only locations whose own local send time is due; `--now`
+overrides the current UTC time so you can test that logic without waiting.
 
 ## Deploy to Streamlit Community Cloud
 
