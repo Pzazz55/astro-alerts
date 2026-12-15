@@ -93,6 +93,19 @@ class SchedulingTests(unittest.TestCase):
             self.is_due("daily", "Visakhapatnam, India", "2026-12-14T11:00:00Z")
         )
 
+    def test_daily_still_sends_when_github_cron_is_delayed(self) -> None:
+        # Reported case: the 11:00 UTC (06:00 EST) cron ran ~3h40m late.
+        self.assertTrue(
+            self.is_due("daily", "Charlotte, NC, USA", "2026-12-14T14:40:00Z")
+        )
+        self.assertTrue(
+            self.is_due("daily", "Visakhapatnam, India", "2026-12-14T04:10:00Z")
+        )
+        # But not after the catch-up window (avoids a stale late-night send).
+        self.assertFalse(
+            self.is_due("daily", "Charlotte, NC, USA", "2026-12-14T17:05:00Z")
+        )
+
     def test_daily_follows_daylight_saving(self) -> None:
         # Summer: Charlotte is EDT (UTC-4), so 06:00 local is 10:00 UTC.
         self.assertTrue(

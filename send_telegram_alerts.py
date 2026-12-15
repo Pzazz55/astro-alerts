@@ -485,9 +485,13 @@ def due_status(
 
     GitHub cron fires in UTC, so a daily/weekly run may be triggered for one
     location while another location is not due yet. A location is due when its
-    own local clock is within the hour starting at the configured send time.
-    The window is intentionally narrower than 60 minutes so the two UTC crons
-    used around a daylight-saving change can never both send.
+    own local clock is at or after the configured send time on the same local
+    day.
+
+    The window allows for delayed GitHub Actions cron runs (up to 6 hours), but
+    excludes the 50-70 minute band. That band corresponds to the "wrong" DST
+    cron firing on time (it lands ~60 minutes from the real local send time), so
+    skipping it prevents a double-send across a daylight-saving change.
     """
     now_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     tz = ZoneInfo(str(schedule["timezone"]))
@@ -501,7 +505,8 @@ def due_status(
     delta_minutes = (
         now_utc - scheduled_local.astimezone(timezone.utc)
     ).total_seconds() / 60
-    return -5 <= delta_minutes < 60, scheduled_local
+    due = -5 <= delta_minutes < 360 and not (50 <= delta_minutes < 70)
+    return due, scheduled_local
 
 
 def _parse_now(value: str) -> datetime:
